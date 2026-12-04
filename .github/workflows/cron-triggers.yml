@@ -1,0 +1,31 @@
+name: Ignova External Cron Backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Cron job to trigger"
+        required: true
+        default: "publish"
+        type: choice
+        options:
+          - publish
+          - hunter
+          - playbooks
+          - crawl
+          - clusters
+          - trends
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render Free API
+        run: |
+          curl -fsS --max-time 60 "${{ secrets.IGNOVA_API_BASE_URL }}/health" || true
+          sleep 3
+      - name: Trigger External Cron Endpoint (202 Accepted)
+        run: |
+          curl -fsS -X POST \
+            -H "X-Cron-Secret: ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.IGNOVA_API_BASE_URL }}/api/v1/internal/cron/${{ inputs.job }}"

@@ -1,0 +1,480 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email            String            @unique @db.VarChar(255)
+  name             String?           @db.VarChar(255)
+  avatarUrl        String?           @map("avatar_url")
+  passwordHash     String?           @map("password_hash")
+  role             UserRole          @default(EDITOR)
+  isActive         Boolean           @default(true) @map("is_active")
+  lastLoginAt      DateTime?         @map("last_login_at") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  oauthConnections OAuthConnection[]
+  revokedTokens    RevokedToken[]
+  sources          Source[]
+
+  @@map("users")
+}
+
+model OAuthConnection {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  provider          String    @db.VarChar(50)
+  providerAccountId String    @map("provider_account_id") @db.VarChar(255)
+  accessToken       String    @map("access_token")
+  refreshToken      String?   @map("refresh_token")
+  expiresAt         DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+  @@map("oauth_connections")
+}
+
+model SystemSetting {
+  key         String    @id @db.VarChar(100)
+  value       String
+  description String?
+  updatedAt   DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String?   @map("updated_by") @db.Uuid
+
+  @@map("system_settings")
+}
+
+model RevokedToken {
+  jti       String    @id @db.VarChar(36)
+  userId    String?   @map("user_id") @db.Uuid
+  revokedAt DateTime? @default(now()) @map("revoked_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  user      User?     @relation(fields: [userId], references: [id])
+
+  @@index([expiresAt])
+  @@map("revoked_tokens")
+}
+
+model AnalyticsEvent {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventType  String    @map("event_type") @db.VarChar(100)
+  entityType String?   @map("entity_type") @db.VarChar(50)
+  entityId   String?   @map("entity_id") @db.Uuid
+  metadata   Json?     @default("{}")
+  occurredAt DateTime? @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@index([eventType])
+  @@index([occurredAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@map("analytics_events")
+}
+
+model Source {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String               @db.VarChar(255)
+  url              String               @unique
+  type             SourceType
+  category         SourceCategory
+  crawlFrequency   CrawlFrequency       @default(DAILY) @map("crawl_frequency")
+  status           SourceStatus         @default(ACTIVE)
+  config           Json?                @default("{}")
+  lastCrawledAt    DateTime?            @map("last_crawled_at") @db.Timestamptz(6)
+  nextCrawlAt      DateTime?            @map("next_crawl_at") @db.Timestamptz(6)
+  totalArticles    Int                  @default(0) @map("total_articles")
+  errorCount       Int                  @default(0) @map("error_count")
+  lastError        String?              @map("last_error")
+  tags             String[]             @default([])
+  trustScore       Float                @default(0.5) @map("trust_score")
+  authorityScore   Float                @default(0.5) @map("authority_score")
+  freshnessScore   Float                @default(1.0) @map("freshness_score")
+  compositeScore   Float                @default(0.6) @map("composite_score")
+  robotsTxtChecked Boolean              @default(false) @map("robots_txt_checked")
+  robotsTxtAllowed Boolean              @default(true) @map("robots_txt_allowed")
+  createdBy        String?              @map("created_by") @db.Uuid
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  articles         Article[]
+  crawlHistories   SourceCrawlHistory[]
+  user             User?                @relation(fields: [createdBy], references: [id])
+
+  @@map("sources")
+}
+
+model SourceCrawlHistory {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceId      String    @map("source_id") @db.Uuid
+  startedAt     DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(6)
+  articlesFound Int       @default(0) @map("articles_found")
+  articlesNew   Int       @default(0) @map("articles_new")
+  articlesDedup Int       @default(0) @map("articles_dedup")
+  errors        Int       @default(0)
+  durationMs    Int?      @map("duration_ms")
+  trigger       String    @default("SCHEDULED") @db.VarChar(20)
+  source        Source    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt(sort: Desc)])
+  @@map("source_crawl_history")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model Article {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceId      String           @map("source_id") @db.Uuid
+  externalUrl   String           @map("external_url")
+  title         String
+  author        String?
+  publishedAt   DateTime?        @map("published_at") @db.Timestamptz(6)
+  rawText       String?          @map("raw_text")
+  contentHash   String           @unique @map("content_hash") @db.VarChar(64)
+  wordCount     Int?             @map("word_count")
+  imageUrl      String?          @map("image_url")
+  language      String?          @default("en") @db.VarChar(10)
+  status        ArticleStatus    @default(DISCOVERED)
+  topic         ArticleTopic?    @map("topic")
+  clusterId     String?          @map("cluster_id") @db.Uuid
+  discoveredAt  DateTime         @default(now()) @map("discovered_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  analysis      ArticleAnalysis?
+  storyCluster  StoryCluster?    @relation(fields: [clusterId], references: [id])
+  source        Source           @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  ContentDraft  ContentDraft[]
+  trendArticles TrendArticle[]
+
+  @@index([sourceId])
+  @@index([status])
+  @@index([publishedAt(sort: Desc)])
+  @@index([discoveredAt(sort: Desc)])
+  @@index([topic])
+  @@index([clusterId])
+  @@map("articles")
+}
+
+model ArticleAnalysis {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  articleId       String   @unique @map("article_id") @db.Uuid
+  summary         String
+  sentiment       String   @db.VarChar(50)
+  eventCategory   String   @map("event_category") @db.VarChar(100)
+  entities        Json     @default("{}")
+  infographicJson Json?    @map("infographic_json")
+  impactScore     Float    @map("impact_score")
+  promptKey       String   @map("prompt_key") @db.VarChar(100)
+  promptVersion   String   @map("prompt_version") @db.VarChar(20)
+  reanalysisCount Int      @default(0) @map("reanalysis_count")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  article         Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@map("article_analyses")
+}
+
+model BrandVoice {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String         @db.VarChar(255)
+  description  String?
+  tone         String
+  guidelines   String[]       @default([])
+  isDefault    Boolean        @default(false) @map("is_default")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ContentDraft ContentDraft[]
+
+  @@map("brand_voices")
+}
+
+model AgentRun {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runType       String    @map("run_type") @db.VarChar(100)
+  promptKey     String?   @map("prompt_key") @db.VarChar(100)
+  promptVersion String?   @map("prompt_version") @db.VarChar(20)
+  model         String    @db.VarChar(100)
+  tokensInput   Int       @default(0) @map("tokens_input")
+  tokensOutput  Int       @default(0) @map("tokens_output")
+  costUsd       Float     @default(0) @map("cost_usd")
+  latencyMs     Int?      @map("latency_ms")
+  success       Boolean   @default(true)
+  errorMessage  String?   @map("error_message")
+  contextId     String?   @map("context_id") @db.Uuid
+  startedAt     DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  @@index([runType])
+  @@index([startedAt(sort: Desc)])
+  @@index([contextId])
+  @@map("agent_runs")
+}
+
+model ContentTopic {
+  id        String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String         @db.VarChar(255)
+  isActive  Boolean        @default(true) @map("is_active")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  drafts    ContentDraft[]
+
+  @@map("content_topics")
+}
+
+model ContentDraft {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  articleId         String?           @map("article_id") @db.Uuid
+  topicId           String?           @map("topic_id") @db.Uuid
+  status            ContentStatus     @default(DRAFT)
+  currentVersion    Int               @default(1) @map("current_version")
+  selectedVersionId String?           @map("selected_version_id") @db.Uuid
+  targetPlatform    String            @default("LINKEDIN") @map("target_platform") @db.VarChar(50)
+  sourceType        String            @default("ARTICLE") @map("source_type") @db.VarChar(30)
+  topicKey          ArticleTopic?     @map("topic_key")
+  brandVoiceId      String?           @map("brand_voice_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  clusterId         String?           @map("cluster_id") @db.Uuid
+  trendId           String?           @map("trend_id") @db.Uuid
+  customImageUrl    String?           @map("custom_image_url")
+  carouselPdfUrl    String?           @map("carousel_pdf_url")
+  article           Article?          @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  topic             ContentTopic?     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  brandVoice        BrandVoice?       @relation(fields: [brandVoiceId], references: [id])
+  cluster           StoryCluster?     @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  trend             Trend?            @relation(fields: [trendId], references: [id], onDelete: Cascade)
+  versions          ContentVersion[]
+  feedbacks         FeedbackExample[]
+  scheduledPost     ScheduledPost?
+
+  @@index([status])
+  @@index([articleId])
+  @@index([topicId])
+  @@index([topicKey])
+  @@map("content_drafts")
+}
+
+model ContentVersion {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  draftId        String       @map("draft_id") @db.Uuid
+  versionNumber  Int          @map("version_number")
+  content        String
+  promptKey      String?      @map("prompt_key") @db.VarChar(100)
+  promptVersion  String?      @map("prompt_version") @db.VarChar(20)
+  generatedBy    String       @default("AI") @map("generated_by") @db.VarChar(50)
+  qualityScore   Float?       @map("quality_score")
+  scoreBreakdown Json?        @map("score_breakdown")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  draft          ContentDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@unique([draftId, versionNumber])
+  @@map("content_versions")
+}
+
+model FeedbackExample {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  originalText String        @map("original_text")
+  editedText   String        @map("edited_text")
+  diffSummary  String?       @map("diff_summary")
+  category     String?       @db.VarChar(100)
+  applied      Boolean       @default(false)
+  draftId      String?       @map("draft_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  draft        ContentDraft? @relation(fields: [draftId], references: [id])
+
+  @@map("feedback_examples")
+}
+
+model StoryCluster {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  theme         String?        @db.VarChar(255)
+  synthesisText String?        @map("synthesis_text")
+  articleCount  Int            @default(1) @map("article_count")
+  status        ClusterStatus  @default(FORMING)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastArticleAt DateTime       @default(now()) @map("last_article_at") @db.Timestamptz(6)
+  finalizedAt   DateTime?      @map("finalized_at") @db.Timestamptz(6)
+  articles      Article[]
+  ContentDraft  ContentDraft[]
+
+  @@index([status])
+  @@index([lastArticleAt(sort: Desc)])
+  @@map("story_clusters")
+}
+
+model Trend {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type          TrendType
+  name          String         @db.VarChar(255)
+  score         Float          @default(0)
+  articleCount  Int            @default(0) @map("article_count")
+  status        TrendStatus    @default(DETECTED)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  drafts        ContentDraft[]
+  trendArticles TrendArticle[]
+
+  @@index([type])
+  @@index([status])
+  @@index([score(sort: Desc)])
+  @@map("trends")
+}
+
+model TrendArticle {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trendId   String   @map("trend_id") @db.Uuid
+  articleId String   @map("article_id") @db.Uuid
+  relevance Float    @default(0)
+  addedAt   DateTime @default(now()) @map("added_at") @db.Timestamptz(6)
+  article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  trend     Trend    @relation(fields: [trendId], references: [id], onDelete: Cascade)
+
+  @@unique([trendId, articleId])
+  @@map("trend_articles")
+}
+
+model ScheduledPost {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  draftId           String         @unique @map("draft_id") @db.Uuid
+  status            ScheduleStatus @default(QUEUED)
+  scheduledFor      DateTime       @map("scheduled_for") @db.Timestamptz(6)
+  recommendedSlot   DateTime?      @map("recommended_slot") @db.Timestamptz(6)
+  scheduleRationale String?        @map("schedule_rationale")
+  publishedUrl      String?        @map("published_url")
+  errorMessage      String?        @map("error_message")
+  // "personal" = LinkedIn personal profile, "buffer" = company page via webhook
+  publishingChannel String         @default("personal") @map("publishing_channel") @db.VarChar(50)
+  mediaType         String?        @map("media_type") @db.VarChar(30)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  draft             ContentDraft   @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([scheduledFor])
+  @@map("scheduled_posts")
+}
+
+model PlaybookSubtopic {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  topic           ArticleTopic
+  title           String       @db.VarChar(255)
+  angle           String
+  targetAudience  String?      @map("target_audience") @db.VarChar(255)
+  isActive        Boolean      @default(true) @map("is_active")
+  usageCount      Int          @default(0) @map("usage_count")
+  lastGeneratedAt DateTime?    @map("last_generated_at") @db.Timestamptz(6)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([topic, title])
+  @@index([topic, isActive, lastGeneratedAt])
+  @@map("playbook_subtopics")
+}
+
+
+model CalendarRule {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String   @db.VarChar(255)
+  description String?
+  ruleType    String   @map("rule_type") @db.VarChar(50)
+  config      Json
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("calendar_rules")
+}
+
+enum ArticleTopic {
+  MANUFACTURING_IN_INDIA
+  INDUSTRY_4_0
+  BUILDING_LEADERS
+  LEAN_MANUFACTURING
+  SIX_SIGMA
+  IOT_IMPLEMENTATION
+}
+
+enum UserRole {
+  ADMIN
+  EDITOR
+  ANALYST
+  VIEWER
+}
+
+enum SourceType {
+  RSS
+  WEB
+  SITEMAP
+}
+
+enum SourceCategory {
+  RESEARCH
+  NEWS
+  COMPANY_BLOG
+  GOVERNMENT
+  EVENT
+  SOCIAL
+}
+
+enum CrawlFrequency {
+  HOURLY
+  DAILY
+  WEEKLY
+  MANUAL
+}
+
+enum SourceStatus {
+  ACTIVE
+  PAUSED
+  ERROR
+  DISABLED
+}
+
+enum ArticleStatus {
+  DISCOVERED
+  DEDUPLICATED
+  ANALYZED
+  CLUSTERED
+  CONTENT_GENERATED
+  SKIPPED
+  SEMANTIC_DUPLICATE
+}
+
+enum ContentStatus {
+  DRAFT
+  REVIEWING
+  APPROVED
+  REJECTED
+  PUBLISHED
+  ARCHIVED
+  SCHEDULED
+}
+
+enum ClusterStatus {
+  FORMING
+  READY
+  PROCESSED
+}
+
+enum TrendType {
+  TECHNOLOGY
+  LOCATION
+  CATEGORY
+}
+
+enum TrendStatus {
+  DETECTED
+  PROCESSED
+}
+
+enum ScheduleStatus {
+  QUEUED
+  PUBLISHED
+  FAILED
+  CANCELED
+}
+
