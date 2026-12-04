@@ -1,0 +1,577 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardFooter,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import apiClient from "@/lib/api/api-client";
+import {
+  IGNOVA_TOPICS,
+  IGNOVA_TOPIC_KEYS,
+  IgnovaTopicKey,
+} from "@ignova/shared-types";
+import {
+  FileText,
+  Clock,
+  ArrowRight,
+  Trash2,
+  X,
+  Zap,
+  Building,
+  Sparkles,
+  Plus,
+  Loader2,
+  BookOpen,
+} from "lucide-react";
+import { toast } from "sonner";
+
+function PostContentPreview({
+  content,
+  maxChars = 160,
+}: {
+  content: string;
+  maxChars?: number;
+}) {
+  const truncated =
+    content.length > maxChars ? content.slice(0, maxChars) + "…" : content;
+  const parts = truncated.split(/(#\w+)/g);
+  return (
+    <span>
+      {parts.map((part, i) =>
+        part.startsWith("#") ? (
+          <span key={i} className="text-[#38bdf8] font-medium">
+            {part}
+          </span>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </span>
+  );
+}
+
+interface DraftPreview {
+  id: string;
+  status: string;
+  targetPlatform: string;
+  sourceType?: string;
+  topicKey?: IgnovaTopicKey;
+  selectedVersionId?: string;
+  carouselPdfUrl?: string;
+  createdAt: string;
+  article?: {
+    title: string;
+    imageUrl?: string;
+    topic?: IgnovaTopicKey;
+    source?: { name: string };
+    analysis?: { impactScore?: number };
+  };
+  cluster?: {
+    theme: string;
+    articles?: Array<{ id: string; source?: { name: string } }>;
+  };
+  trend?: { name: string };
+  topic?: { name: string };
+  versions: Array<{
+    id: string;
+    content: string;
+    generatedBy: string;
+    qualityScore?: number;
+  }>;
+}
+
+export default function ContentQueuePage() {
+  const router = useRouter();
+  const [drafts, setDrafts] = useState<DraftPreview[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState("DRAFT");
+  const [topicFilter, setTopicFilter] = useState<string>("ALL");
+
+  // Custom Post Studio dialog state
+  const [isCustomOpen, setIsCustomOpen] = useState(false);
+  const [customTitle, setCustomTitle] = useState("");
+  const [customTopic, setCustomTopic] =
+    useState<IgnovaTopicKey>("LEAN_MANUFACTURING");
+  const [customUrl, setCustomUrl] = useState("");
+  const [customNotes, setCustomNotes] = useState("");
+  const [isGeneratingCustom, setIsGeneratingCustom] = useState(false);
+
+  useEffect(() => {
+    async function fetchDrafts() {
+      setLoading(true);
+      try {
+        let url = `/content/drafts?status=${statusFilter}&take=200`;
+        if (topicFilter !== "ALL") {
+          url += `&topicKey=${encodeURIComponent(topicFilter)}`;
+        }
+        const res = await apiClient.get(url);
+        setDrafts(res.data || res);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchDrafts();
+  }, [statusFilter, topicFilter]);
+
+  const handleRejectOne = async (id: string) => {
+    try {
+      await apiClient.put(`/content/drafts/${id}/status`, {
+        status: "REJECTED",
+      });
+      setDrafts((prev) => prev.filter((d) => d.id !== id));
+      toast.success("Draft rejected.");
+    } catch {
+      toast.error("Failed to reject draft.");
+    }
+  };
+
+  const handleRejectAll = async () => {
+    if (
+      !confirm(
+        "Are you sure you want to reject ALL pending drafts? This cannot be undone.",
+      )
+    )
+      return;
+
+    setLoading(true);
+    let count = 0;
+    try {
+      for (const draft of drafts) {
+        await apiClient.put(`/content/drafts/${draft.id}/status`, {
+          status: "REJECTED",
+        });
+        count++;
+      }
+      toast.success(`Successfully rejected ${count} drafts.`);
+      setDrafts([]);
+    } catch {
+      toast.error("An error occurred while rejecting drafts.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGenerateCustom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customTitle.trim() && !customUrl.trim() && !customNotes.trim()) {
+      toast.error("Enter a topic title, URL, or shop-floor notes.");
+      return;
+    }
+
+    setIsGeneratingCustom(true);
+    try {
+      const res = await apiClient.post("/content/generate-custom", {
+        title: customTitle.trim(),
+        topicKey: customTopic,
+        url: customUrl.trim() || undefined,
+        notes: customNotes.trim() || undefined,
+      });
+      const created = res.data || res;
+      toast.success("Generated 3 scored Ignova LinkedIn variants!");
+      setIsCustomOpen(false);
+      router.push(`/dashboard/content/${created.id}`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to generate custom post.");
+    } finally {
+      setIsGeneratingCustom(false);
+    }
+  };
+
+  return (
+    <div className="flex-1 space-y-5 p-8 pt-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">
+            Content Review Queue
+          </h1>
+          <p className="text-slate-400 mt-1">
+            Review, score, rewrite, and schedule IGNOVA CONSULTING LinkedIn
+            posts.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Dialog open={isCustomOpen} onOpenChange={setIsCustomOpen}>
+            <DialogTrigger
+              render={
+                <Button className="bg-orange-600 hover:bg-orange-500 text-white font-semibold gap-2" />
+              }
+            >
+              <Plus className="h-4 w-4" /> Custom Post Studio
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-[540px] bg-[#0c1b33] border-slate-800 text-white">
+              <form onSubmit={handleGenerateCustom} className="space-y-4">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-orange-400" />
+                    Generate Custom Ignova LinkedIn Post
+                  </DialogTitle>
+                  <DialogDescription className="text-slate-400">
+                    Paste a factory case study, URL, or Lean/Six
+                    Sigma/Leadership idea to generate 3 scored LinkedIn
+                    variants.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-3">
+                  <div>
+                    <Label className="text-xs text-slate-300">
+                      Topic / Headline
+                    </Label>
+                    <Input
+                      value={customTitle}
+                      onChange={(e) => setCustomTitle(e.target.value)}
+                      placeholder="e.g. Why 70% of IIoT Pilots Die After 1 Production Line"
+                      className="mt-1 bg-slate-900 border-slate-700 text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <Label className="text-xs text-slate-300">
+                      Ignova Pillar
+                    </Label>
+                    <Select
+                      value={customTopic}
+                      onValueChange={(v) => setCustomTopic(v as IgnovaTopicKey)}
+                    >
+                      <SelectTrigger className="mt-1 bg-slate-900 border-slate-700 text-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-[#0c1b33] border-slate-700 text-white">
+                        {IGNOVA_TOPIC_KEYS.map((key) => (
+                          <SelectItem key={key} value={key}>
+                            {IGNOVA_TOPICS[key].label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs text-slate-300">
+                      Reference Article URL (Optional)
+                    </Label>
+                    <Input
+                      value={customUrl}
+                      onChange={(e) => setCustomUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="mt-1 bg-slate-900 border-slate-700 text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <Label className="text-xs text-slate-300">
+                      Shop-Floor Context / Plant Numbers (Optional)
+                    </Label>
+                    <textarea
+                      value={customNotes}
+                      onChange={(e) => setCustomNotes(e.target.value)}
+                      rows={4}
+                      placeholder="Add metrics (OEE %, changeover minutes, scrap savings) or key consulting takeaways..."
+                      className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 p-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setIsCustomOpen(false)}
+                    className="border-slate-700 text-slate-300"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isGeneratingCustom}
+                    className="bg-orange-600 hover:bg-orange-500 text-white gap-2"
+                  >
+                    {isGeneratingCustom && (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    )}
+                    {isGeneratingCustom
+                      ? "Generating 3 Variants..."
+                      : "Generate Drafts"}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+
+          {!loading && drafts.length > 0 && statusFilter === "DRAFT" && (
+            <>
+              <div className="flex items-center gap-2 bg-orange-500/10 border border-orange-500/30 rounded-lg px-4 py-2">
+                <Clock className="h-4 w-4 text-orange-400" />
+                <span className="text-sm font-semibold text-orange-300">
+                  {drafts.length} pending
+                </span>
+              </div>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={handleRejectAll}
+                className="flex items-center gap-2"
+              >
+                <Trash2 className="h-4 w-4" /> Reject All
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* 6-Topic Filter Bar */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => setTopicFilter("ALL")}
+          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+            topicFilter === "ALL"
+              ? "bg-orange-600 text-white border-transparent"
+              : "bg-transparent text-slate-400 border-slate-700 hover:text-white"
+          }`}
+        >
+          All Pillars
+        </button>
+        {IGNOVA_TOPIC_KEYS.map((key) => (
+          <button
+            key={key}
+            onClick={() => setTopicFilter(key)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+              topicFilter === key
+                ? "bg-slate-800 text-orange-400 border-orange-500/40"
+                : "bg-transparent text-slate-400 border-slate-700 hover:text-white"
+            }`}
+          >
+            {IGNOVA_TOPICS[key].shortLabel}
+          </button>
+        ))}
+      </div>
+
+      <Tabs
+        defaultValue="DRAFT"
+        onValueChange={setStatusFilter}
+        className="space-y-4"
+      >
+        <TabsList className="bg-[#0c1b33] border border-slate-800">
+          <TabsTrigger value="DRAFT">Pending Review</TabsTrigger>
+          <TabsTrigger value="APPROVED">Approved</TabsTrigger>
+          <TabsTrigger value="SCHEDULED">Scheduled</TabsTrigger>
+          <TabsTrigger value="PUBLISHED">Published</TabsTrigger>
+          <TabsTrigger value="REJECTED">Rejected</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value={statusFilter} className="space-y-4">
+          {loading ? (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <Card key={i} className="bg-[#0c1b33] border-slate-800">
+                  <CardHeader className="pb-2">
+                    <Skeleton className="h-4 w-3/4 bg-slate-800" />
+                    <Skeleton className="h-3 w-1/3 mt-1 bg-slate-800" />
+                  </CardHeader>
+                  <CardContent>
+                    <Skeleton className="h-3 w-full mb-2 bg-slate-800" />
+                    <Skeleton className="h-3 w-2/3 bg-slate-800" />
+                  </CardContent>
+                  <CardFooter>
+                    <Skeleton className="h-9 w-full bg-slate-800" />
+                  </CardFooter>
+                </Card>
+              ))}
+            </div>
+          ) : drafts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20 text-center">
+              <FileText className="h-12 w-12 text-slate-500 mb-4 opacity-40" />
+              <p className="text-lg font-medium text-slate-400">
+                No drafts in this queue
+              </p>
+              <p className="text-sm text-slate-500 mt-1">
+                Trigger a crawl, run playbooks, or use Custom Post Studio above.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {drafts.map((draft) => {
+                const chosenVersion =
+                  draft.versions.find(
+                    (v) => v.id === draft.selectedVersionId,
+                  ) || draft.versions[0];
+                const qualityScore = chosenVersion?.qualityScore;
+                const topicKey =
+                  draft.topicKey || draft.article?.topic || undefined;
+                const topicLabel = topicKey
+                  ? IGNOVA_TOPICS[topicKey]?.shortLabel
+                  : undefined;
+
+                const sourceName =
+                  draft.article?.source?.name ||
+                  (draft.sourceType === "PLAYBOOK"
+                    ? "Ignova Playbook"
+                    : draft.sourceType === "CUSTOM"
+                      ? "Custom Studio"
+                      : draft.cluster?.articles
+                        ? draft.cluster.articles
+                            .map((a) => a.source?.name)
+                            .filter(Boolean)
+                            .join(", ")
+                        : draft.trend
+                          ? "Macro Trend"
+                          : "Ignova Intelligence");
+                const impactScore = draft.article?.analysis?.impactScore;
+
+                return (
+                  <Card
+                    key={draft.id}
+                    className="flex flex-col bg-[#0c1b33] border border-slate-800 hover:border-slate-700 hover:shadow-md transition-all duration-200"
+                  >
+                    <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                      <CardTitle className="text-sm font-semibold leading-snug line-clamp-2 pr-2 flex-1 text-white">
+                        {draft.article?.title ||
+                          draft.topic?.name ||
+                          draft.cluster?.theme ||
+                          draft.trend?.name ||
+                          "Ignova LinkedIn Draft"}
+                      </CardTitle>
+                      <div className="flex items-center gap-1 shrink-0 ml-2">
+                        {typeof qualityScore === "number" && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                              qualityScore >= 85
+                                ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                                : qualityScore >= 70
+                                  ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                                  : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                            }`}
+                          >
+                            {Math.round(qualityScore)}/100
+                          </span>
+                        )}
+                        {statusFilter === "DRAFT" && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="w-6 h-6 text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                            onClick={() => handleRejectOne(draft.id)}
+                            title="Reject draft"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="flex-1 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-400 min-w-0">
+                          <Building className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{sourceName}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {topicLabel && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] border-orange-500/30 text-orange-300 bg-orange-500/10"
+                            >
+                              {topicLabel}
+                            </Badge>
+                          )}
+                          {draft.carouselPdfUrl && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] border-sky-500/30 text-sky-300 bg-sky-500/10"
+                            >
+                              <BookOpen className="w-2.5 h-2.5 mr-1" />
+                              PDF
+                            </Badge>
+                          )}
+                          {impactScore && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                              <Zap className="w-3 h-3" />
+                              {impactScore}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-sm text-slate-300 leading-relaxed line-clamp-4">
+                        <PostContentPreview
+                          content={
+                            chosenVersion?.content || "No content generated"
+                          }
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                        <Clock className="w-3 h-3" />
+                        <span>
+                          {new Date(draft.createdAt).toLocaleDateString(
+                            "en-IN",
+                            {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            },
+                          )}
+                        </span>
+                        {chosenVersion?.generatedBy && (
+                          <span className="ml-auto text-[11px] text-slate-400">
+                            {chosenVersion.generatedBy}
+                          </span>
+                        )}
+                      </div>
+                    </CardContent>
+
+                    <CardFooter className="pt-0">
+                      <Link
+                        href={`/dashboard/content/${draft.id}`}
+                        className="w-full"
+                      >
+                        <Button
+                          className="w-full group border-slate-700 bg-slate-800/80 hover:bg-orange-600 text-slate-100 hover:text-white font-medium transition-colors"
+                          variant="outline"
+                        >
+                          Review in Studio
+                          <ArrowRight className="ml-2 h-3 w-3 group-hover:translate-x-1 transition-transform" />
+                        </Button>
+                      </Link>
+                    </CardFooter>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
