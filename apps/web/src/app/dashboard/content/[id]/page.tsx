@@ -797,7 +797,7 @@ DESIGN REQUIREMENTS:
                   <img
                     src={resolvedImageUrl}
                     alt="Post image preview"
-                    className="w-full h-56 object-cover"
+                    className="w-full max-h-80 object-contain bg-[#061124]"
                   />
                   {customImageUrl && (
                     <button

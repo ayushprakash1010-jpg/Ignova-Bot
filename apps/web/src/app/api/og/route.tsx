@@ -7,9 +7,9 @@ export const runtime = "nodejs";
 const IG_TOPIC_VISUALS: Record<string, string[]> = {
   MANUFACTURING_IN_INDIA: [
     "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1080&q=80",
-    "https://images.unsplash.com/photo-1565043589221-1a6fd9ae45c7?w=1080&q=80",
     "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=1080&q=80",
-    "https://images.unsplash.com/photo-1587293852726-70cdb56c2866?w=1080&q=80",
+    "https://images.unsplash.com/photo-1516937941344-00b4e0337589?w=1080&q=80",
+    "https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=1080&q=80",
   ],
   INDUSTRY_4_0: [
     "https://images.unsplash.com/photo-1516937941344-00b4e0337589?w=1080&q=80",
@@ -26,8 +26,8 @@ const IG_TOPIC_VISUALS: Record<string, string[]> = {
   LEAN_MANUFACTURING: [
     "https://images.unsplash.com/photo-1616401784845-180882ba9ba8?w=1080&q=80",
     "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=1080&q=80",
-    "https://images.unsplash.com/photo-1587293852726-70cdb56c2866?w=1080&q=80",
-    "https://images.unsplash.com/photo-1565043589221-1a6fd9ae45c7?w=1080&q=80",
+    "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1080&q=80",
+    "https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=1080&q=80",
   ],
   SIX_SIGMA: [
     "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1080&q=80",
@@ -187,20 +187,28 @@ export async function GET(req: NextRequest) {
           <div
             style={{
               position: "absolute",
-              inset: 0,
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              display: "flex",
               background:
                 "radial-gradient(circle at 75% 25%, #1e3a5f 0%, #0c1b33 50%, #061124 100%)",
             }}
           />
         )}
 
-        {/* Deep Navy Blueprint Vignette */}
+        {/* Deep Navy Blueprint Vignette (explicit bounds required by Satori instead of inset:0) */}
         <div
           style={{
             position: "absolute",
-            inset: 0,
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            display: "flex",
             background:
-              "linear-gradient(180deg, rgba(6, 17, 36, 0.96) 0%, rgba(6, 17, 36, 0.84) 48%, rgba(6, 17, 36, 0.45) 85%, rgba(6, 17, 36, 0.9) 100%)",
+              "linear-gradient(135deg, rgba(6, 17, 36, 0.96) 0%, rgba(6, 17, 36, 0.88) 48%, rgba(6, 17, 36, 0.62) 100%)",
           }}
         />
 
@@ -230,16 +238,24 @@ export async function GET(req: NextRequest) {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#ea580c",
-                fontWeight: 900,
-                fontSize: isSquare ? "22px" : "18px",
               }}
             >
-              iA
+              <svg
+                width={isSquare ? "24" : "20"}
+                height={isSquare ? "24" : "20"}
+                viewBox="0 0 24 24"
+                fill="none"
+              >
+                <path
+                  d="M5 17L17 5M17 5H9M17 5V13"
+                  stroke="#ea580c"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
-            <div
-              style={{ display: "flex", alignItems: "baseline", gap: "2px" }}
-            >
+            <div style={{ display: "flex", alignItems: "baseline" }}>
               <span
                 style={{
                   color: "#0c1b33",
@@ -296,11 +312,12 @@ export async function GET(req: NextRequest) {
           >
             <div
               style={{
-                backgroundColor: "rgba(234, 88, 12, 0.2)",
-                border: "1px solid rgba(234, 88, 12, 0.6)",
+                display: "flex",
+                backgroundColor: "rgba(12, 27, 51, 0.92)",
+                border: "1.5px solid #ea580c",
                 borderRadius: "999px",
-                padding: "6px 16px",
-                color: "#fdba74",
+                padding: "7px 18px",
+                color: "#fed7aa",
                 fontSize: isSquare ? "14px" : "12px",
                 fontWeight: 800,
                 letterSpacing: "0.1em",

@@ -92,7 +92,6 @@ function buildTopicPrompt(
 
 const CURATED_INDUSTRIAL_FALLBACKS = [
   "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1080&q=80",
-  "https://images.unsplash.com/photo-1565043589221-1a6fd9ae45c7?w=1080&q=80",
   "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=1080&q=80",
   "https://images.unsplash.com/photo-1516937941344-00b4e0337589?w=1080&q=80",
   "https://images.unsplash.com/photo-1616401784845-180882ba9ba8?w=1080&q=80",

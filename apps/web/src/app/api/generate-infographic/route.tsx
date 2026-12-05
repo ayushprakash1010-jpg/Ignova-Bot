@@ -279,7 +279,11 @@ export async function POST(req: NextRequest) {
         <div
           style={{
             position: "absolute",
-            inset: 0,
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            display: "flex",
             background:
               "linear-gradient(90deg, #061124 0%, #061124 46%, rgba(6, 17, 36, 0.88) 68%, rgba(6, 17, 36, 0.45) 100%)",
           }}
@@ -287,7 +291,11 @@ export async function POST(req: NextRequest) {
         <div
           style={{
             position: "absolute",
-            inset: 0,
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            display: "flex",
             background:
               "linear-gradient(180deg, rgba(6, 17, 36, 0.15) 0%, rgba(6, 17, 36, 0.78) 78%, #061124 100%)",
           }}
