@@ -3,36 +3,30 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { PromptService } from '../../prompts/infrastructure/prompt.service';
-import { ObservabilityService } from '../../observability/observability.service';
-import { LlmService } from '../../llm/llm.service';
-import { BrandVoiceService } from '../../brand-intelligence/application/brand-voice.service';
-import { FeedbackService } from '../../feedback/application/feedback.service';
 import { ContentRepository } from '../infrastructure/content.repository';
-import { DraftQualityService } from './draft-quality.service';
 import { SettingsCacheService } from '../../../common/cache/settings-cache.service';
 import { QUEUES } from '../../../infrastructure/queue/queue.constants';
-import { ArticleTopic } from '@prisma/client';
-import { z } from 'zod';
+import { DraftWriterService } from './draft-writer.service';
 
-const draftVariantSchema = z.object({
-  archetype: z
-    .enum(['Executive Brief', 'Framework & Playbook', 'Shopfloor Contrarian'])
-    .describe(
-      'Archetype name: "Executive Brief", "Framework & Playbook", or "Shopfloor Contrarian"',
-    ),
-  content: z
-    .string()
-    .describe('Complete, mobile-scannable LinkedIn post ready to publish'),
-});
-
-const draftsSchema = z.object({
-  variants: z
-    .array(draftVariantSchema)
-    .describe(
-      'Exactly 3 distinct LinkedIn drafts: Executive Brief, Framework & Playbook, Shopfloor Contrarian',
-    ),
-});
+/**
+ * The publisher a post should credit. Hunted articles all share the
+ * "Ignova AI Hunter" source, so the hunter stores the publisher in `author`.
+ */
+export function publisherFor(article: {
+  author?: string | null;
+  externalUrl: string;
+  source?: { name?: string | null } | null;
+  isAiHunted: boolean;
+}): string {
+  let hostname: string | undefined;
+  try {
+    hostname = new URL(article.externalUrl).hostname.replace(/^www\./, '');
+  } catch {
+    hostname = undefined;
+  }
+  const name = article.isAiHunted ? article.author : article.source?.name;
+  return name?.trim() || hostname || 'Industry Source';
+}
 
 @Injectable()
 @Processor(QUEUES.GENERATION, {
@@ -46,13 +40,8 @@ export class ContentGenerationProcessor extends WorkerHost {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly promptService: PromptService,
-    private readonly observability: ObservabilityService,
-    private readonly llm: LlmService,
-    private readonly brandVoiceService: BrandVoiceService,
-    private readonly feedbackService: FeedbackService,
     private readonly contentRepository: ContentRepository,
-    private readonly qualityService: DraftQualityService,
+    private readonly draftWriter: DraftWriterService,
     private readonly eventEmitter: EventEmitter2,
     private readonly settingsCache: SettingsCacheService,
   ) {
@@ -84,8 +73,8 @@ export class ContentGenerationProcessor extends WorkerHost {
         await this.settingsCache.get('config.analysis_threshold', '7.5'),
       );
       const isAiHunted =
-        (article as any).source?.name === 'Ignova AI Hunter' ||
-        (article as any).source?.url?.includes('ignova-hunter');
+        article.source?.name === 'Ignova AI Hunter' ||
+        article.source?.url?.includes('ignova-hunter');
       const hunterThreshold = parseFloat(
         await this.settingsCache.get('config.hunter_threshold', '6.8'),
       );
@@ -107,103 +96,55 @@ export class ContentGenerationProcessor extends WorkerHost {
         return;
       }
 
-      // Route to domain-specific Ignova prompt key
-      const category = (
-        article.topic ||
-        article.analysis.eventCategory ||
-        ''
-      ).toUpperCase();
-      let promptKey = 'writer-industry-news';
-      if (category === 'MANUFACTURING_IN_INDIA') {
-        promptKey = 'writer-expansion';
-      } else if (category === 'BUILDING_LEADERS') {
-        promptKey = 'writer-hiring';
-      } else if (
-        category === 'LEAN_MANUFACTURING' ||
-        category === 'SIX_SIGMA'
-      ) {
-        promptKey = 'writer-research';
+      // A headline and a teaser are not enough to write from: the post
+      // would be padded with guesses. Editors can still write one from the
+      // article URL with Generate Custom.
+      const minSourceChars = parseInt(
+        await this.settingsCache.get('config.min_source_chars', '600'),
+        10,
+      );
+      const sourceChars = (article.rawText || '').trim().length;
+      if (sourceChars < minSourceChars) {
+        this.logger.log(
+          `Article ${article.id} has ${sourceChars} characters of text (minimum ${minSourceChars}); skipped.`,
+        );
+        await this.prisma.article.update({
+          where: { id: article.id },
+          data: { status: 'SKIPPED' },
+        });
+        return;
       }
 
-      const promptVersion = this.promptService.getActive(promptKey);
-      const defaultBrandVoice = await this.brandVoiceService.getDefault();
-      const feedbackContext = await this.feedbackService.getFeedbackContext(
-        'LINKEDIN',
-        3,
-      );
-      const brandVoiceSection =
-        this.brandVoiceService.buildPromptSection(defaultBrandVoice);
-      const sourceName = (article as any).source?.name || 'Industry Source';
-
-      const renderedPrompt = this.promptService.render(promptVersion, {
-        title: article.title,
-        summary: article.analysis.summary,
-        category,
-        entities: article.analysis.entities,
-        impactScore: article.analysis.impactScore,
-        rawText: (article.rawText || '').slice(0, 6000),
-        sourceName,
-        brandVoiceConfig: brandVoiceSection,
-        feedbackContext,
+      // The hunter/crawler topic wins; the analysis category is the fallback.
+      const written = await this.draftWriter.write({
+        topicKey: article.topic || article.analysis.eventCategory,
+        sourceKind: 'news',
+        runType: 'content-generation',
+        contextId: article.id,
+        material: {
+          title: article.title,
+          sourceName: publisherFor({ ...article, isAiHunted }),
+          summary: article.analysis.summary,
+          entities: article.analysis.entities,
+          sourceText: article.rawText || '',
+        },
       });
 
-      const result = await this.observability.trackRun(
-        {
-          runType: 'content-generation',
-          promptKey,
-          promptVersion: promptVersion.version,
-          model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
-          contextId: article.id,
-        },
-        () =>
-          this.llm.generateStructured(renderedPrompt, draftsSchema, {
-            task: 'writer',
-            temperature: 0.45,
-          }),
-      );
-
-      if (!result.variants || result.variants.length === 0) {
+      if (written.variants.length === 0) {
         this.logger.warn(`No variants generated for article ${article.id}`);
         return;
       }
 
-      // Automated Quality Gate: polish weak variants once if score < 70
-      const polishedVariants = await Promise.all(
-        result.variants.map(async (v) => {
-          const check = this.qualityService.score(v.content);
-          if (check.totalScore >= 70) return v;
-
-          try {
-            const fixPrompt = `Tighten this LinkedIn post for IGNOVA CONSULTING to fix these quality warnings: ${check.warnings.join('; ')}.
-Keep all verified facts/numbers, ensure the first 210 characters hit hard, keep length 1,100-1,700 chars, and preserve short 1-2 line paragraphs. Output ONLY the improved post text.
-
-DRAFT:
-${v.content}`;
-            const improved = await this.llm.generateText(fixPrompt, {
-              task: 'writer',
-              temperature: 0.35,
-            });
-            return improved?.trim().length > 200
-              ? { ...v, content: improved.trim() }
-              : v;
-          } catch {
-            return v;
-          }
-        }),
-      );
-
-      const topicKey = (article.topic || article.analysis.eventCategory) as
-        ArticleTopic | undefined;
-
       const draft = await this.contentRepository.createDraftWithVersions({
         articleId: article.id,
-        brandVoiceId: defaultBrandVoice?.id,
+        brandVoiceId: written.brandVoiceId,
         targetPlatform: 'LINKEDIN',
         sourceType: 'ARTICLE',
-        topicKey,
-        versions: polishedVariants,
-        promptKey,
-        promptVersion: promptVersion.version,
+        topicKey: written.topicKey,
+        versions: written.variants,
+        promptKey: written.promptKey,
+        promptVersion: written.promptVersion,
+        sourceText: written.factText,
       });
 
       await this.prisma.article.update({
@@ -212,7 +153,7 @@ ${v.content}`;
       });
 
       this.logger.log(
-        `Generated ${polishedVariants.length} scored Ignova variants for article ${article.id}`,
+        `Generated ${written.variants.length} ${written.topicKey} variants for article ${article.id}`,
       );
       this.eventEmitter.emit('draft.generated', { draftId: draft.id });
     } catch (error: any) {

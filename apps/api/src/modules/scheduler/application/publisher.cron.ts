@@ -8,10 +8,19 @@ import Redis from 'ioredis';
 import { BufferPublisherService } from './buffer-publisher.service';
 import { IGNOVA_BRAND } from '@ignova/shared-types';
 
+/**
+ * Upper bound for one publish cycle. The lock is released as soon as the cycle
+ * finishes; the TTL only matters if the process dies mid-cycle. It must exceed
+ * the Make.com webhook timeout so a slow cycle can't be overlapped.
+ */
+const PUBLISH_LOCK_TTL_MS = 10 * 60 * 1000;
+
 @Injectable()
 export class PublisherCron {
   private readonly logger = new Logger(PublisherCron.name);
   private redis: Redis;
+  /** In-process guard so overlapping ticks never publish the same post twice. */
+  private isRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -38,12 +47,32 @@ export class PublisherCron {
    * Postgres-first due check: avoids burning Upstash Redis commands when 0 posts are due.
    */
   async publishDuePosts(): Promise<{ processed: number; published: number }> {
+    if (this.isRunning) {
+      this.logger.warn(
+        'Publisher run already in progress; skipping overlapping tick.',
+      );
+      return { processed: 0, published: 0 };
+    }
+
+    this.isRunning = true;
+    try {
+      return await this.runPublishCycle();
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
+  private async runPublishCycle(): Promise<{
+    processed: number;
+    published: number;
+  }> {
     const now = new Date();
     const readyPosts = await this.prisma.scheduledPost.findMany({
       where: {
         status: 'QUEUED',
         scheduledFor: { lte: now },
       },
+      orderBy: { scheduledFor: 'asc' },
       include: {
         draft: {
           include: {
@@ -60,91 +89,127 @@ export class PublisherCron {
     }
 
     const lockKey = 'cron:publisher:lock';
+    let lockAcquired = false;
     try {
       const acquired = await this.redis.set(
         lockKey,
         'locked',
         'PX',
-        55000,
+        PUBLISH_LOCK_TTL_MS,
         'NX',
       );
       if (!acquired) {
         this.logger.warn('Publisher lock held; skipping duplicate tick.');
         return { processed: 0, published: 0 };
       }
+      lockAcquired = true;
     } catch (redisErr: any) {
       this.logger.warn(`Redis lock check skipped: ${redisErr.message}`);
     }
 
     let publishedCount = 0;
 
-    for (const post of readyPosts) {
-      this.logger.log(`Publishing post ${post.id} (Draft: ${post.draftId})`);
-      try {
-        const chosenVersion =
-          post.draft.versions.find(
-            (v) => v.id === (post.draft as any).selectedVersionId,
-          ) || post.draft.versions[0];
-        const postContent = chosenVersion?.content || '';
-        if (!postContent) {
-          throw new Error('Draft has no publishable text content.');
+    try {
+      for (const post of readyPosts) {
+        // The post may have been cancelled or rescheduled since the batch query.
+        const current = await this.prisma.scheduledPost.findUnique({
+          where: { id: post.id },
+          select: { status: true, scheduledFor: true },
+        });
+        if (
+          !current ||
+          current.status !== 'QUEUED' ||
+          current.scheduledFor > new Date()
+        ) {
+          this.logger.log(
+            `Skipping post ${post.id}: no longer due (status ${current?.status ?? 'deleted'}).`,
+          );
+          continue;
         }
 
-        const frontendUrl =
-          this.configService.get<string>('FRONTEND_URL') ||
-          'https://ignova-bot.vercel.app';
-        const fallbackTitle =
-          post.draft.article?.title ||
-          post.draft.topic?.name ||
-          IGNOVA_BRAND.subTagline;
+        this.logger.log(`Publishing post ${post.id} (Draft: ${post.draftId})`);
+        try {
+          const chosenVersion =
+            post.draft.versions.find(
+              (v) => v.id === post.draft.selectedVersionId,
+            ) || post.draft.versions[0];
+          const postContent = chosenVersion?.content || '';
+          if (!postContent) {
+            throw new Error('Draft has no publishable text content.');
+          }
 
-        const resolvedImageUrl =
-          (post.draft as any).customImageUrl ||
-          post.draft.article?.imageUrl ||
-          `${frontendUrl}/api/og?title=${encodeURIComponent(fallbackTitle)}&source=${encodeURIComponent(IGNOVA_BRAND.name)}`;
-        const carouselPdfUrl = (post.draft as any).carouselPdfUrl || null;
+          if (post.draft.targetPlatform !== 'LINKEDIN') {
+            throw new Error(
+              `Publishing to ${post.draft.targetPlatform} is not supported yet.`,
+            );
+          }
 
-        let publishedUrl = `https://linkedin.com/posts/ignova-${post.id}`;
+          const frontendUrl =
+            this.configService.get<string>('FRONTEND_URL') ||
+            'https://ignova-bot.vercel.app';
+          const fallbackTitle =
+            post.draft.article?.title ||
+            post.draft.topic?.name ||
+            IGNOVA_BRAND.subTagline;
 
-        if (post.draft.targetPlatform === 'LINKEDIN') {
-          const channel = (post as any).publishingChannel || 'personal';
+          const resolvedImageUrl =
+            post.draft.customImageUrl ||
+            post.draft.article?.imageUrl ||
+            `${frontendUrl}/api/og?title=${encodeURIComponent(fallbackTitle)}&source=${encodeURIComponent(IGNOVA_BRAND.name)}`;
+          const carouselPdfUrl = post.draft.carouselPdfUrl || null;
 
-          if (channel === 'buffer') {
-            publishedUrl =
-              (await this.bufferPublisher.publishToLinkedInCompanyPage(
-                postContent,
-                resolvedImageUrl,
+          let publishedUrl: string | null;
+          if (post.publishingChannel === 'buffer') {
+            const result =
+              await this.bufferPublisher.publishToLinkedInCompanyPage({
+                content: postContent,
+                imageUrl: resolvedImageUrl,
                 carouselPdfUrl,
-              )) || publishedUrl;
+                mediaType: post.mediaType,
+                title: fallbackTitle,
+                scheduledPostId: post.id,
+              });
+            publishedUrl = result.url;
           } else {
             publishedUrl = await this.publishToPersonalLinkedIn(
               postContent,
               resolvedImageUrl,
               carouselPdfUrl,
-              (post as any).mediaType,
+              post.mediaType,
               fallbackTitle,
-              publishedUrl,
             );
           }
+
+          await this.prisma.scheduledPost.update({
+            where: { id: post.id },
+            data: { status: 'PUBLISHED', publishedUrl, errorMessage: null },
+          });
+          await this.prisma.contentDraft.update({
+            where: { id: post.draftId },
+            data: { status: 'PUBLISHED' },
+          });
+
+          this.eventEmitter.emit('post.published', {
+            scheduledPostId: post.id,
+          });
+          publishedCount++;
+        } catch (err: any) {
+          this.logger.error(
+            `Failed to publish post ${post.id}: ${err.message}`,
+          );
+          await this.prisma.scheduledPost.update({
+            where: { id: post.id },
+            data: { status: 'FAILED', errorMessage: err.message },
+          });
         }
-
-        await this.prisma.scheduledPost.update({
-          where: { id: post.id },
-          data: { status: 'PUBLISHED', publishedUrl },
-        });
-        await this.prisma.contentDraft.update({
-          where: { id: post.draftId },
-          data: { status: 'PUBLISHED' },
-        });
-
-        this.eventEmitter.emit('post.published', { scheduledPostId: post.id });
-        publishedCount++;
-      } catch (err: any) {
-        this.logger.error(`Failed to publish post ${post.id}: ${err.message}`);
-        await this.prisma.scheduledPost.update({
-          where: { id: post.id },
-          data: { status: 'FAILED', errorMessage: err.message },
-        });
+      }
+    } finally {
+      if (lockAcquired) {
+        try {
+          await this.redis.del(lockKey);
+        } catch (redisErr: any) {
+          this.logger.warn(`Redis lock release failed: ${redisErr.message}`);
+        }
       }
     }
 
@@ -157,8 +222,7 @@ export class PublisherCron {
     carouselPdfUrl: string | null,
     mediaType: string | null | undefined,
     title: string,
-    defaultUrl: string,
-  ): Promise<string> {
+  ): Promise<string | null> {
     const connection = await this.prisma.oAuthConnection.findFirst({
       where: { provider: 'linkedin' },
       orderBy: { createdAt: 'desc' },
@@ -174,10 +238,10 @@ export class PublisherCron {
     }
 
     if (!connection || !connection.accessToken) {
-      this.logger.warn(
-        'No LinkedIn personal connection found. Marking published in studio mode.',
+      // Never mark a post as published when nothing was sent to LinkedIn.
+      throw new Error(
+        'LinkedIn personal profile is not connected. Connect LinkedIn in Settings, or retry this post via the IGNOVA Company Page (Make.com).',
       );
-      return defaultUrl;
     }
 
     const urn = `urn:li:person:${connection.providerAccountId}`;
@@ -252,9 +316,7 @@ export class PublisherCron {
     }
 
     const postId = response.headers.get('x-restli-id');
-    return postId
-      ? `https://www.linkedin.com/feed/update/${postId}`
-      : defaultUrl;
+    return postId ? `https://www.linkedin.com/feed/update/${postId}` : null;
   }
 
   private async uploadMediaToLinkedIn(

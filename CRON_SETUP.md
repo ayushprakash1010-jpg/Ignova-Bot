@@ -10,7 +10,7 @@ Because **Render Free** spins down after 15 minutes of inactivity and **Upstash 
 | :--- | :--- | :--- | :--- | :--- |
 | **Wake Render** | 2 mins before Hunter, Playbooks & Crawl | `GET /health` | None | Wakes Render Free container cleanly |
 | **AI News Hunter** | Daily `08:30 AM IST` | `POST /api/v1/internal/cron/hunter` | `X-Cron-Secret: <CRON_SECRET>` | Scrapes & analyzes 6-topic news + case studies |
-| **Playbook Engine** | Mon / Wed / Fri `09:15 AM IST` | `POST /api/v1/internal/cron/playbooks` | `X-Cron-Secret: <CRON_SECRET>` | Generates Lean, Six Sigma & Leadership playbooks |
+| **Playbook Engine** | Mon / Wed / Fri `09:15 AM IST` | `POST /api/v1/internal/cron/playbooks` | `X-Cron-Secret: <CRON_SECRET>` | Generates an evergreen playbook for whichever of the 6 topics has gone longest without a draft |
 | **RSS Feed Crawl** | Daily `10:00 AM` & `04:00 PM IST` | `POST /api/v1/internal/cron/crawl` | `X-Cron-Secret: <CRON_SECRET>` | Polls curated RSS feeds |
 | **Cluster & Trends** | Daily `10:30 PM IST` | `POST /api/v1/internal/cron/clusters` & `/trends` | `X-Cron-Secret: <CRON_SECRET>` | Synthesizes multi-source clusters & trends |
 | **Publisher Tick** | Every 15 mins (`08:00–21:00 IST`) | `POST /api/v1/internal/cron/publish` | `X-Cron-Secret: <CRON_SECRET>` | Checks Postgres first (0 Redis calls when empty); publishes due posts |

@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
 import {
   IGNOVA_TOPICS,
   IGNOVA_TOPIC_KEYS,
@@ -149,8 +150,8 @@ export default function ContentQueuePage() {
       });
       setDrafts((prev) => prev.filter((d) => d.id !== id));
       toast.success("Draft rejected.");
-    } catch {
-      toast.error("Failed to reject draft.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to reject draft."));
     }
   };
 
@@ -163,20 +164,30 @@ export default function ContentQueuePage() {
       return;
 
     setLoading(true);
-    let count = 0;
-    try {
-      for (const draft of drafts) {
+    // Keep going past a draft the API refuses (e.g. one that is scheduled),
+    // so one bad draft doesn't leave the rest unrejected.
+    const rejected = new Set<string>();
+    let firstError = "";
+    for (const draft of drafts) {
+      try {
         await apiClient.put(`/content/drafts/${draft.id}/status`, {
           status: "REJECTED",
         });
-        count++;
+        rejected.add(draft.id);
+      } catch (err) {
+        if (!firstError) firstError = getApiErrorMessage(err, "Unknown error.");
       }
-      toast.success(`Successfully rejected ${count} drafts.`);
-      setDrafts([]);
-    } catch {
-      toast.error("An error occurred while rejecting drafts.");
-    } finally {
-      setLoading(false);
+    }
+    setDrafts((prev) => prev.filter((d) => !rejected.has(d.id)));
+    setLoading(false);
+
+    const failed = drafts.length - rejected.size;
+    if (failed === 0) {
+      toast.success(`Rejected ${rejected.size} drafts.`);
+    } else {
+      toast.error(
+        `Rejected ${rejected.size} of ${drafts.length} drafts. ${failed} could not be rejected: ${firstError}`,
+      );
     }
   };
 
@@ -545,7 +556,9 @@ export default function ContentQueuePage() {
                         </span>
                         {chosenVersion?.generatedBy && (
                           <span className="ml-auto text-[11px] text-slate-400">
-                            {chosenVersion.generatedBy}
+                            {chosenVersion.generatedBy === "USER"
+                              ? "Your edit"
+                              : chosenVersion.generatedBy}
                           </span>
                         )}
                       </div>

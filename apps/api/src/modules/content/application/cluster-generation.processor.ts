@@ -1,31 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent, EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { PromptService } from '../../prompts/infrastructure/prompt.service';
-import { ObservabilityService } from '../../observability/observability.service';
-import { LlmService } from '../../llm/llm.service';
-import { BrandVoiceService } from '../../brand-intelligence/application/brand-voice.service';
-import { FeedbackService } from '../../feedback/application/feedback.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { DomainEvents } from '@ignova/shared-types';
-import { z } from 'zod';
-
-const draftVariantSchema = z.object({
-  archetype: z
-    .enum(['Executive Brief', 'Framework & Playbook', 'Shopfloor Contrarian'])
-    .describe(
-      'Archetype: "Executive Brief", "Framework & Playbook", or "Shopfloor Contrarian"',
-    ),
-  content: z
-    .string()
-    .describe('Complete, mobile-scannable LinkedIn post ready to publish'),
-});
-
-const draftsSchema = z.object({
-  variants: z
-    .array(draftVariantSchema)
-    .describe('Exactly 3 distinct LinkedIn drafts'),
-});
+import { DraftWriterService, dominantTopic } from './draft-writer.service';
 
 @Injectable()
 export class ClusterGenerationProcessor {
@@ -33,12 +11,8 @@ export class ClusterGenerationProcessor {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly promptService: PromptService,
-    private readonly observability: ObservabilityService,
-    private readonly llm: LlmService,
-    private readonly brandVoiceService: BrandVoiceService,
-    private readonly feedbackService: FeedbackService,
     private readonly contentRepository: ContentRepository,
+    private readonly draftWriter: DraftWriterService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -51,7 +25,7 @@ export class ClusterGenerationProcessor {
     try {
       const cluster = await this.prisma.storyCluster.findUnique({
         where: { id: payload.clusterId },
-        include: { articles: { include: { analysis: true } } },
+        include: { articles: { include: { analysis: true, source: true } } },
       });
 
       if (!cluster || !cluster.synthesisText) return;
@@ -61,56 +35,51 @@ export class ClusterGenerationProcessor {
       });
       if (autoGenSetting && autoGenSetting.value === 'false') return;
 
-      const promptVersion = this.promptService.getActive(
-        'writer-story-cluster',
-      );
-      const defaultBrandVoice = await this.brandVoiceService.getDefault();
-      const feedbackContext = await this.feedbackService.getFeedbackContext(
-        'LINKEDIN',
-        3,
-      );
-      const brandVoiceSection =
-        this.brandVoiceService.buildPromptSection(defaultBrandVoice);
+      const publishers = [
+        ...new Set(
+          cluster.articles
+            .map((a) => a.source?.name)
+            .filter((name): name is string => !!name),
+        ),
+      ].slice(0, 3);
 
-      const renderedPrompt = this.promptService.render(promptVersion, {
-        summary: `STORY CLUSTER THEME: ${cluster.theme}\nSYNTHESIS:\n${cluster.synthesisText}`,
-        brandVoiceConfig: brandVoiceSection,
-        feedbackContext,
+      const articleNotes = cluster.articles
+        .slice(0, 6)
+        .map(
+          (a, i) =>
+            `${i + 1}. ${a.title}${a.analysis?.summary ? `\n${a.analysis.summary}` : ''}`,
+        )
+        .join('\n\n');
+
+      const written = await this.draftWriter.write({
+        topicKey: dominantTopic(cluster.articles.map((a) => a.topic)),
+        sourceKind: 'cluster',
+        runType: 'cluster-generation',
+        contextId: cluster.id,
+        material: {
+          title: cluster.theme || undefined,
+          sourceName: publishers.join(', ') || undefined,
+          summary: cluster.synthesisText,
+          sourceText: articleNotes,
+        },
       });
 
-      const result = await this.observability.trackRun(
-        {
-          runType: 'cluster-generation',
-          promptKey: 'writer-story-cluster',
-          promptVersion: promptVersion.version,
-          model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
-          contextId: cluster.id,
-        },
-        () =>
-          this.llm.generateStructured(renderedPrompt, draftsSchema, {
-            task: 'writer',
-            temperature: 0.45,
-          }),
-      );
-
-      if (!result.variants || result.variants.length === 0) return;
-
-      const firstTopic =
-        cluster.articles.find((a) => a.topic)?.topic ?? undefined;
+      if (written.variants.length === 0) return;
 
       const draft = await this.contentRepository.createDraftWithVersions({
         clusterId: cluster.id,
-        brandVoiceId: defaultBrandVoice?.id,
+        brandVoiceId: written.brandVoiceId,
         targetPlatform: 'LINKEDIN',
         sourceType: 'CLUSTER',
-        topicKey: firstTopic,
-        versions: result.variants,
-        promptKey: 'writer-story-cluster',
-        promptVersion: promptVersion.version,
+        topicKey: written.topicKey,
+        versions: written.variants,
+        promptKey: written.promptKey,
+        promptVersion: written.promptVersion,
+        sourceText: written.factText,
       });
 
       this.logger.log(
-        `Generated ${result.variants.length} draft variants for cluster ${cluster.id}`,
+        `Generated ${written.variants.length} draft variants for cluster ${cluster.id}`,
       );
       this.eventEmitter.emit('draft.generated', { draftId: draft.id });
     } catch (error: any) {
