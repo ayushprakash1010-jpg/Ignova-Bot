@@ -136,7 +136,7 @@ async function main() {
     },
     {
       name: 'Business Standard — Industry',
-      url: 'https://www.business-standard.com/rss/industry-108.rss',
+      url: 'https://news.google.com/rss/search?q=site:business-standard.com+India+manufacturing+factory+PLI&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
