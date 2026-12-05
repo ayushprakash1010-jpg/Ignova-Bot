@@ -22,6 +22,8 @@ export class ContentRepository {
     versions: Array<string | { content: string; archetype?: string }>;
     promptKey?: string;
     promptVersion?: string;
+    /** Source material, so the quality score can flag numbers not found in it. */
+    sourceText?: string;
   }) {
     const defaultArchetypes = [
       'Executive Brief',
@@ -50,7 +52,9 @@ export class ContentRepository {
     }
 
     const scoredVersions = normalized.map((item, idx) => {
-      const breakdown = this.qualityService.score(item.content);
+      const breakdown = this.qualityService.score(item.content, {
+        sourceText: data.sourceText,
+      });
       return {
         versionNumber: idx + 1,
         content: item.content,
@@ -152,6 +156,16 @@ export class ContentRepository {
         },
         trend: true,
         topic: true,
+        scheduledPost: {
+          select: {
+            id: true,
+            status: true,
+            scheduledFor: true,
+            publishedUrl: true,
+            errorMessage: true,
+            publishingChannel: true,
+          },
+        },
       },
     });
     if (!draft) throw new NotFoundException(`Draft ${id} not found`);
@@ -204,10 +218,26 @@ export class ContentRepository {
     });
   }
 
+  /** Source text of the article or cluster behind a draft, used by the number check. */
+  sourceTextFor(draft: Awaited<ReturnType<ContentRepository['findById']>>) {
+    const parts: Array<string | null | undefined> = [
+      draft.article?.title,
+      draft.article?.analysis?.summary,
+      draft.article?.rawText,
+      draft.cluster?.synthesisText,
+      ...(draft.cluster?.articles || []).map((a) => a.analysis?.summary),
+    ];
+    return parts
+      .filter((p): p is string => !!p && p.trim() !== '')
+      .join('\n\n');
+  }
+
   async addVersion(draftId: string, content: string, generatedBy = 'USER') {
     const draft = await this.findById(draftId);
     const nextVersion = (draft.versions[0]?.versionNumber || 0) + 1;
-    const breakdown = this.qualityService.score(content);
+    const breakdown = this.qualityService.score(content, {
+      sourceText: this.sourceTextFor(draft),
+    });
 
     return this.prisma.$transaction(async (tx: any) => {
       const createdVersion = await tx.contentVersion.create({

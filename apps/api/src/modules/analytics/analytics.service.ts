@@ -1,6 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { OnEvent } from '@nestjs/event-emitter';
+import { IGNOVA_TOPIC_KEYS } from '@ignova/shared-types';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Published posts older than this don't count towards a pillar's coverage. */
+const COVERAGE_LOOKBACK_DAYS = 60;
+/** A pillar with no post this many days back or ahead needs attention. */
+const COVERAGE_GAP_DAYS = 7;
 
 @Injectable()
 export class AnalyticsService {
@@ -53,6 +60,7 @@ export class AnalyticsService {
       sourcesActive,
       postsScheduled,
       pendingReview,
+      postsFailed,
     ] = await Promise.all([
       this.prisma.article.count({ where: { discoveredAt: { gte: after } } }),
       this.prisma.contentDraft.count({ where: { createdAt: { gte: after } } }),
@@ -68,6 +76,8 @@ export class AnalyticsService {
       }),
       // Real count of drafts currently awaiting human review
       this.prisma.contentDraft.count({ where: { status: 'DRAFT' } }),
+      // Posts that need a retry, whenever they were due
+      this.prisma.scheduledPost.count({ where: { status: 'FAILED' } }),
     ]);
 
     const approvalRate =
@@ -96,8 +106,79 @@ export class AnalyticsService {
       sourcesActive,
       postsScheduled,
       pendingReview,
+      postsFailed,
       topicBreakdown,
     };
+  }
+
+  /**
+   * Where each IGNOVA pillar stands on LinkedIn: its last published post, what
+   * is queued and what is waiting for an editor. A pillar needs attention when
+   * nothing was published in the last week and nothing is queued for the next.
+   */
+  async getTopicCoverage(now = new Date()) {
+    const nowMs = now.getTime();
+    const since = new Date(nowMs - COVERAGE_LOOKBACK_DAYS * DAY_MS);
+
+    const [posts, draftCounts] = await Promise.all([
+      this.prisma.scheduledPost.findMany({
+        where: {
+          OR: [
+            { status: 'QUEUED' },
+            { status: 'PUBLISHED', scheduledFor: { gte: since } },
+          ],
+          draft: { topicKey: { not: null } },
+        },
+        select: {
+          status: true,
+          scheduledFor: true,
+          draft: { select: { topicKey: true } },
+        },
+      }),
+      this.prisma.contentDraft.groupBy({
+        by: ['topicKey', 'status'],
+        where: {
+          status: { in: ['DRAFT', 'APPROVED'] },
+          topicKey: { not: null },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+
+    return IGNOVA_TOPIC_KEYS.map((topic) => {
+      const times = (status: string) =>
+        posts
+          .filter((p) => p.draft.topicKey === topic && p.status === status)
+          .map((p) => p.scheduledFor.getTime());
+      const published = times('PUBLISHED');
+      const queued = times('QUEUED');
+      const lastPublished = published.length ? Math.max(...published) : null;
+      const nextQueued = queued.length ? Math.min(...queued) : null;
+      const drafts = (status: string) =>
+        draftCounts.find((d) => d.topicKey === topic && d.status === status)
+          ?._count._all ?? 0;
+
+      return {
+        topic,
+        lastPublishedAt:
+          lastPublished === null ? null : new Date(lastPublished).toISOString(),
+        // null: nothing published in the lookback window.
+        daysSincePublished:
+          lastPublished === null
+            ? null
+            : Math.floor((nowMs - lastPublished) / DAY_MS),
+        nextQueuedAt:
+          nextQueued === null ? null : new Date(nextQueued).toISOString(),
+        queued: queued.length,
+        awaitingReview: drafts('DRAFT'),
+        approved: drafts('APPROVED'),
+        needsAttention:
+          (lastPublished === null ||
+            nowMs - lastPublished > COVERAGE_GAP_DAYS * DAY_MS) &&
+          (nextQueued === null ||
+            nextQueued - nowMs > COVERAGE_GAP_DAYS * DAY_MS),
+      };
+    });
   }
 
   async getFunnel(days: number) {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import * as bcrypt from 'bcrypt';
@@ -153,17 +153,21 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
     });
+    // 400s, so the message reaches the user and mistakes are not reported
+    // to Sentry as server errors.
     if (!user || !user.passwordHash) {
-      throw new Error('User not found or password not set');
+      throw new BadRequestException(
+        'This account has no password to change. It signs in with LinkedIn.',
+      );
     }
 
     if (!currentPassword) {
-      throw new Error('Current password is required');
+      throw new BadRequestException('Enter your current password.');
     }
 
     const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!isMatch) {
-      throw new Error('Current password is incorrect');
+      throw new BadRequestException('Current password is incorrect.');
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
