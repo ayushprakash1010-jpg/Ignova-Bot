@@ -3,44 +3,25 @@ import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { LlmService } from '../../llm/llm.service';
-import { BrandVoiceService } from '../../brand-intelligence/application/brand-voice.service';
-import { FeedbackService } from '../../feedback/application/feedback.service';
-import { ObservabilityService } from '../../observability/observability.service';
 import { ContentRepository } from '../infrastructure/content.repository';
-import { playbookV1 } from '../../prompts/templates/writer/playbook.v1';
-import { ArticleTopic } from '@prisma/client';
-import { z } from 'zod';
+import { ArticleTopic, PlaybookSubtopic, Prisma } from '@prisma/client';
+import { DraftWriterService } from './draft-writer.service';
+import { PLAYBOOK_CATALOG } from '../domain/playbook-catalog';
 
-const playbookDraftsSchema = z.object({
-  variants: z
-    .array(
-      z.object({
-        archetype: z.enum([
-          'Executive Brief',
-          'Framework & Playbook',
-          'Shopfloor Contrarian',
-        ]),
-        content: z.string(),
-      }),
-    )
-    .describe('Exactly 3 distinct LinkedIn drafts'),
-});
+/** Never-used subtopics first, then the longest unused. */
+const LEAST_RECENTLY_USED: Prisma.PlaybookSubtopicOrderByWithRelationInput[] = [
+  { lastGeneratedAt: { sort: 'asc', nulls: 'first' } },
+  { usageCount: 'asc' },
+];
 
 @Injectable()
 export class OriginalContentCron {
   private readonly logger = new Logger(OriginalContentCron.name);
-  private readonly playbookPillars: ArticleTopic[] = [
-    ArticleTopic.LEAN_MANUFACTURING,
-    ArticleTopic.SIX_SIGMA,
-    ArticleTopic.BUILDING_LEADERS,
-  ];
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly llm: LlmService,
-    private readonly brandVoiceService: BrandVoiceService,
-    private readonly feedbackService: FeedbackService,
-    private readonly observability: ObservabilityService,
+    private readonly draftWriter: DraftWriterService,
     private readonly contentRepository: ContentRepository,
     private readonly configService: ConfigService,
   ) {}
@@ -67,109 +48,72 @@ export class OriginalContentCron {
     const cooldownDate = new Date();
     cooldownDate.setDate(cooldownDate.getDate() - cooldownDays);
 
-    // Pick least recently used pillar among LEAN_MANUFACTURING, SIX_SIGMA, BUILDING_LEADERS
-    const subtopic = await this.prisma.playbookSubtopic.findFirst({
-      where: {
-        isActive: true,
-        topic: { in: this.playbookPillars },
-        OR: [
-          { lastGeneratedAt: null },
-          { lastGeneratedAt: { lte: cooldownDate } },
-        ],
-      },
-      orderBy: [{ lastGeneratedAt: 'asc' }, { usageCount: 'asc' }],
-    });
+    await this.ensureEveryPillarHasSubtopics();
+    const subtopic = await this.pickSubtopic(cooldownDate);
 
-    const fallbackSubtopic =
-      subtopic ||
-      (await this.prisma.playbookSubtopic.findFirst({
-        where: { isActive: true },
-        orderBy: [{ lastGeneratedAt: 'asc' }, { usageCount: 'asc' }],
-      }));
-
-    if (!fallbackSubtopic) {
+    if (!subtopic) {
       this.logger.warn(
-        'No PlaybookSubtopic records found. Run prisma db seed to populate the 36-topic matrix.',
+        'No active playbook subtopics found. Run prisma db seed, or reactivate subtopics.',
       );
       return { generated: false };
     }
 
-    this.logger.log(
-      `Selected playbook [${fallbackSubtopic.topic}]: ${fallbackSubtopic.title}`,
-    );
+    this.logger.log(`Selected playbook [${subtopic.topic}]: ${subtopic.title}`);
 
     try {
       // 1. Ground with real-world industrial benchmarks via Gemini Search Grounding ($0)
-      const researchPrompt = `Find 2 concrete, verified real-world manufacturing benchmarks or Indian/global factory examples (such as Tata Motors, Mahindra, Bosch India, Maruti Suzuki, Toyota, Titan, L&T, Bharat Forge) relevant to:
-"${fallbackSubtopic.title}" — ${fallbackSubtopic.angle}.
-Return concise bullet points with real numbers or verifiable operational practices only.`;
+      const researchPrompt = `Find 2 to 4 concrete, verified real-world manufacturing benchmarks or factory examples (Indian examples preferred) relevant to:
+"${subtopic.title}" — ${subtopic.angle}.
+Return concise bullet points. Each bullet gives the fact, the company or organisation, and the publisher or report it comes from. Only include facts found in search results; if you find none, say so.`;
 
       const groundedResearch = await this.llm.generateGroundedResearch(
         researchPrompt,
         { task: 'fast', temperature: 0.25 },
       );
 
-      const defaultBrandVoice = await this.brandVoiceService.getDefault();
-      const brandVoiceConfig =
-        this.brandVoiceService.buildPromptSection(defaultBrandVoice);
-      const feedbackContext = await this.feedbackService.getFeedbackContext(
-        'LINKEDIN',
-        3,
-      );
-
-      const renderedPrompt = playbookV1({
-        topic: fallbackSubtopic.topic,
-        subtopicTitle: fallbackSubtopic.title,
-        angle: fallbackSubtopic.angle,
-        targetAudience: fallbackSubtopic.targetAudience || undefined,
-        groundedResearch,
-        brandVoiceConfig,
-        feedbackContext,
+      const written = await this.draftWriter.write({
+        topicKey: subtopic.topic,
+        sourceKind: 'playbook',
+        runType: 'playbook-generation',
+        contextId: subtopic.id,
+        temperature: 0.5,
+        material: {
+          title: subtopic.title,
+          angle: subtopic.angle,
+          targetAudience: subtopic.targetAudience || undefined,
+          groundedResearch,
+        },
       });
 
-      const result = await this.observability.trackRun(
-        {
-          runType: 'playbook-generation',
-          promptKey: 'writer-playbook',
-          promptVersion: 'v1',
-          model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
-          contextId: fallbackSubtopic.id,
-        },
-        () =>
-          this.llm.generateStructured(renderedPrompt, playbookDraftsSchema, {
-            task: 'writer',
-            temperature: 0.5,
-          }),
-      );
-
-      if (!result.variants || result.variants.length === 0) {
+      if (written.variants.length === 0) {
         throw new Error('LLM returned zero playbook variants');
       }
 
       // Ensure matching ContentTopic entry exists for UI title display
       const topicRecord = await this.prisma.contentTopic.upsert({
-        where: { id: fallbackSubtopic.id },
-        update: { name: fallbackSubtopic.title },
+        where: { id: subtopic.id },
+        update: { name: subtopic.title },
         create: {
-          id: fallbackSubtopic.id,
-          name: fallbackSubtopic.title,
+          id: subtopic.id,
+          name: subtopic.title,
           isActive: true,
         },
       });
 
       await this.contentRepository.createDraftWithVersions({
         topicId: topicRecord.id,
-        brandVoiceId: defaultBrandVoice?.id,
+        brandVoiceId: written.brandVoiceId,
         targetPlatform: 'LINKEDIN',
         sourceType: 'PLAYBOOK',
-        topicKey: fallbackSubtopic.topic,
-        versions: result.variants,
-        promptKey: 'writer-playbook',
-        promptVersion: 'v1',
+        topicKey: subtopic.topic,
+        versions: written.variants,
+        promptKey: written.promptKey,
+        promptVersion: written.promptVersion,
+        sourceText: written.factText,
       });
 
       await this.prisma.playbookSubtopic.update({
-        where: { id: fallbackSubtopic.id },
+        where: { id: subtopic.id },
         data: {
           usageCount: { increment: 1 },
           lastGeneratedAt: new Date(),
@@ -177,19 +121,97 @@ Return concise bullet points with real numbers or verifiable operational practic
       });
 
       this.logger.log(
-        `Generated 3 scored LinkedIn variants for playbook: ${fallbackSubtopic.title}`,
+        `Generated ${written.variants.length} scored LinkedIn variants for playbook: ${subtopic.title}`,
       );
       return {
         generated: true,
-        topic: fallbackSubtopic.topic,
-        subtopic: fallbackSubtopic.title,
+        topic: subtopic.topic,
+        subtopic: subtopic.title,
       };
     } catch (e: any) {
       this.logger.error(
-        `Error generating playbook for "${fallbackSubtopic.title}": ${e.message}`,
+        `Error generating playbook for "${subtopic.title}": ${e.message}`,
         e.stack,
       );
       return { generated: false };
     }
+  }
+
+  /**
+   * Adds the catalog's subtopics for any pillar that has none in the
+   * database, e.g. when the seed has not run since new pillars were added.
+   * Pillars that have rows (even inactive ones) are left alone.
+   */
+  private async ensureEveryPillarHasSubtopics(): Promise<void> {
+    const counts = await this.prisma.playbookSubtopic.groupBy({
+      by: ['topic'],
+      _count: { _all: true },
+    });
+    const covered = new Set(counts.map((row) => row.topic));
+    const missing = PLAYBOOK_CATALOG.filter(
+      (entry) => !covered.has(entry.topic),
+    );
+    if (missing.length === 0) return;
+
+    const { count } = await this.prisma.playbookSubtopic.createMany({
+      data: missing.map(({ topic, title, angle, targetAudience }) => ({
+        topic,
+        title,
+        angle,
+        targetAudience,
+      })),
+      skipDuplicates: true,
+    });
+    this.logger.log(
+      `Added ${count} catalog playbook subtopics for pillars that had none.`,
+    );
+  }
+
+  /**
+   * Picks a subtopic from the pillar that has gone longest without a draft,
+   * so playbooks fill the gaps news leaves (news covers some pillars far
+   * more than others). Subtopics used within the cooldown are skipped; if
+   * every subtopic is in cooldown, the least recently used one is reused.
+   */
+  private async pickSubtopic(
+    cooldownDate: Date,
+  ): Promise<PlaybookSubtopic | null> {
+    for (const topic of await this.pillarsByLastCoverage()) {
+      const subtopic = await this.prisma.playbookSubtopic.findFirst({
+        where: {
+          isActive: true,
+          topic,
+          OR: [
+            { lastGeneratedAt: null },
+            { lastGeneratedAt: { lte: cooldownDate } },
+          ],
+        },
+        orderBy: LEAST_RECENTLY_USED,
+      });
+      if (subtopic) return subtopic;
+    }
+
+    return this.prisma.playbookSubtopic.findFirst({
+      where: { isActive: true },
+      orderBy: LEAST_RECENTLY_USED,
+    });
+  }
+
+  /** All pillars, those without a recent draft first. Rejected drafts don't count. */
+  private async pillarsByLastCoverage(): Promise<ArticleTopic[]> {
+    const latest = await this.prisma.contentDraft.groupBy({
+      by: ['topicKey'],
+      where: {
+        topicKey: { not: null },
+        status: { notIn: ['REJECTED', 'ARCHIVED'] },
+      },
+      _max: { createdAt: true },
+    });
+    const lastDraftAt = new Map(
+      latest.map((row) => [row.topicKey, row._max.createdAt?.getTime() ?? 0]),
+    );
+    return Object.values(ArticleTopic).sort(
+      (a, b) => (lastDraftAt.get(a) ?? 0) - (lastDraftAt.get(b) ?? 0),
+    );
   }
 }

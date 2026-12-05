@@ -17,6 +17,12 @@ export class AnalyticsController {
     return this.analyticsService.getOverview(days);
   }
 
+  /** Per pillar: last published post, queued posts and drafts awaiting review. */
+  @Get('topic-coverage')
+  async getTopicCoverage() {
+    return this.analyticsService.getTopicCoverage();
+  }
+
   @Get('funnel')
   async getFunnel(@Query('period') period?: string) {
     const days = this.parsePeriod(period);

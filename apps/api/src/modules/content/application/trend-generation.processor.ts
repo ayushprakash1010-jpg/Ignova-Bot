@@ -1,30 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent, EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { PromptService } from '../../prompts/infrastructure/prompt.service';
-import { ObservabilityService } from '../../observability/observability.service';
-import { LlmService } from '../../llm/llm.service';
-import { BrandVoiceService } from '../../brand-intelligence/application/brand-voice.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { DomainEvents } from '@ignova/shared-types';
-import { z } from 'zod';
-
-const draftVariantSchema = z.object({
-  archetype: z
-    .enum(['Executive Brief', 'Framework & Playbook', 'Shopfloor Contrarian'])
-    .describe(
-      'Archetype: "Executive Brief", "Framework & Playbook", or "Shopfloor Contrarian"',
-    ),
-  content: z
-    .string()
-    .describe('Complete, mobile-scannable LinkedIn post ready to publish'),
-});
-
-const draftsSchema = z.object({
-  variants: z
-    .array(draftVariantSchema)
-    .describe('Exactly 3 distinct LinkedIn drafts'),
-});
+import { DraftWriterService, dominantTopic } from './draft-writer.service';
 
 @Injectable()
 export class TrendGenerationProcessor {
@@ -32,11 +11,8 @@ export class TrendGenerationProcessor {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly promptService: PromptService,
-    private readonly observability: ObservabilityService,
-    private readonly llm: LlmService,
-    private readonly brandVoiceService: BrandVoiceService,
     private readonly contentRepository: ContentRepository,
+    private readonly draftWriter: DraftWriterService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -51,7 +27,9 @@ export class TrendGenerationProcessor {
         where: { id: payload.trendId },
         include: {
           trendArticles: {
-            include: { article: { include: { analysis: true } } },
+            include: {
+              article: { include: { analysis: true, source: true } },
+            },
             orderBy: { relevance: 'desc' },
             take: 5,
           },
@@ -65,58 +43,50 @@ export class TrendGenerationProcessor {
       });
       if (autoGenSetting && autoGenSetting.value === 'false') return;
 
-      const promptKey = 'writer-industry-news';
-      const promptVersion = this.promptService.getActive(promptKey);
-      const defaultBrandVoice = await this.brandVoiceService.getDefault();
-      const brandVoiceSection =
-        this.brandVoiceService.buildPromptSection(defaultBrandVoice);
+      const articles = trend.trendArticles.map((ta) => ta.article);
+      const publishers = [
+        ...new Set(
+          articles
+            .map((a) => a.source?.name)
+            .filter((name): name is string => !!name),
+        ),
+      ].slice(0, 3);
 
-      let summary = `MACRO INDUSTRIAL TREND DETECTED: ${trend.name} (${trend.type})\n\nTop supporting signals:\n`;
-      trend.trendArticles.forEach((ta: any, idx: number) => {
-        summary += `${idx + 1}. ${ta.article.title} — ${ta.article.analysis?.summary || ''}\n`;
-      });
+      const signals = articles
+        .map(
+          (a, i) =>
+            `${i + 1}. ${a.title}${a.analysis?.summary ? `\n${a.analysis.summary}` : ''}`,
+        )
+        .join('\n\n');
 
-      const renderedPrompt = this.promptService.render(promptVersion, {
-        summary,
-        brandVoiceConfig: brandVoiceSection,
-        feedbackContext:
-          'Connect macro factory/technology shifts to shop-floor execution and leadership readiness.',
-      });
-
-      const result = await this.observability.trackRun(
-        {
-          runType: 'trend-generation',
-          promptKey,
-          promptVersion: promptVersion.version,
-          model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
-          contextId: trend.id,
+      const written = await this.draftWriter.write({
+        topicKey: dominantTopic(articles.map((a) => a.topic)),
+        sourceKind: 'trend',
+        runType: 'trend-generation',
+        contextId: trend.id,
+        material: {
+          title: `${trend.name} (${trend.type.toLowerCase()} trend)`,
+          sourceName: publishers.join(', ') || undefined,
+          sourceText: signals,
         },
-        () =>
-          this.llm.generateStructured(renderedPrompt, draftsSchema, {
-            task: 'writer',
-            temperature: 0.45,
-          }),
-      );
+      });
 
-      if (!result.variants || result.variants.length === 0) return;
-
-      const firstTopic =
-        trend.trendArticles.find((ta: any) => ta.article?.topic)?.article
-          ?.topic ?? undefined;
+      if (written.variants.length === 0) return;
 
       const draft = await this.contentRepository.createDraftWithVersions({
         trendId: trend.id,
-        brandVoiceId: defaultBrandVoice?.id,
+        brandVoiceId: written.brandVoiceId,
         targetPlatform: 'LINKEDIN',
         sourceType: 'TREND',
-        topicKey: firstTopic,
-        versions: result.variants,
-        promptKey,
-        promptVersion: promptVersion.version,
+        topicKey: written.topicKey,
+        versions: written.variants,
+        promptKey: written.promptKey,
+        promptVersion: written.promptVersion,
+        sourceText: written.factText,
       });
 
       this.logger.log(
-        `Generated ${result.variants.length} draft variants for trend ${trend.id}`,
+        `Generated ${written.variants.length} draft variants for trend ${trend.id}`,
       );
       this.eventEmitter.emit('draft.generated', { draftId: draft.id });
     } catch (error: any) {
