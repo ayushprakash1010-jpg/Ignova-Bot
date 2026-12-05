@@ -288,16 +288,20 @@ export class GeminiProvider {
         if (retries >= maxRetries) throw error;
 
         const status = error?.status || error?.response?.status;
+        const msg = String(error?.message || '');
         if (
           status === 429 ||
           status === 503 ||
-          error.message?.includes('429') ||
-          error.message?.includes('503')
+          msg.includes('429') ||
+          msg.includes('503') ||
+          msg.includes('fetch failed') ||
+          msg.includes('ECONNRESET') ||
+          msg.includes('ETIMEDOUT')
         ) {
           retries++;
           const delay = Math.pow(2, retries) * 1500;
           this.logger.warn(
-            `Gemini transient error (${status || '429/503'}). Retrying in ${delay}ms (${retries}/${maxRetries})...`,
+            `Gemini transient error (${status || 'network/429/503'}). Retrying in ${delay}ms (${retries}/${maxRetries})...`,
           );
           await new Promise((resolve) => setTimeout(resolve, delay));
         } else {

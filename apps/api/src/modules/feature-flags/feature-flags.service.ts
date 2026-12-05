@@ -80,8 +80,8 @@ export class FeatureFlagsService {
     return {
       analysisThreshold: analysisSetting
         ? parseFloat(analysisSetting.value)
-        : 8.5,
-      hunterThreshold: hunterSetting ? parseFloat(hunterSetting.value) : 7.0,
+        : 7.5,
+      hunterThreshold: hunterSetting ? parseFloat(hunterSetting.value) : 6.8,
     };
   }
 

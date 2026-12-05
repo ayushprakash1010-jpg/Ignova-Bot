@@ -27,6 +27,7 @@ export class QdrantService implements OnModuleInit {
 
       await this.ensureCollection(this.articlesCollection, 3072);
       await this.ensureCollection(this.feedbackCollection, 3072);
+      await this.ensurePayloadIndex(this.articlesCollection, 'articleId');
 
       this.logger.log(
         `Qdrant initialized successfully (collection: ${this.articlesCollection})`,
@@ -64,6 +65,20 @@ export class QdrantService implements OnModuleInit {
         },
       });
       this.logger.log(`Created Qdrant collection: ${collectionName}`);
+    }
+  }
+
+  private async ensurePayloadIndex(collectionName: string, fieldName: string) {
+    try {
+      await this.client.createPayloadIndex(collectionName, {
+        field_name: fieldName,
+        field_schema: 'keyword',
+        wait: true,
+      });
+    } catch (error: any) {
+      this.logger.debug(
+        `Qdrant index check (${collectionName}.${fieldName}): ${error?.message || error}`,
+      );
     }
   }
 
@@ -112,8 +127,10 @@ export class QdrantService implements OnModuleInit {
         filter,
         with_payload: true,
       });
-    } catch (error) {
-      this.logger.error(`Error searching Qdrant: ${error}`);
+    } catch (error: any) {
+      const detail =
+        error?.data?.status?.error || error?.message || String(error);
+      this.logger.error(`Error searching Qdrant: ${detail}`);
       return [];
     }
   }
