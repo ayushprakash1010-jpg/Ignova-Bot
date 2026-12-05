@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { formatWhen, toLocalInputValue } from "@/lib/datetime";
 import { LinkedInPostPreview } from "@/components/linkedin-post-preview";
 import {
   IGNOVA_BRAND,
@@ -43,6 +45,8 @@ import {
   BookOpen,
   Wand2,
   AlertTriangle,
+  Save,
+  Undo2,
 } from "lucide-react";
 
 interface Entities {
@@ -81,6 +85,15 @@ interface Version {
   scoreBreakdown?: QualityScoreBreakdown;
 }
 
+interface ScheduledPostSummary {
+  id: string;
+  status: "QUEUED" | "PUBLISHED" | "FAILED" | "CANCELED";
+  scheduledFor: string;
+  publishedUrl?: string | null;
+  errorMessage?: string | null;
+  publishingChannel?: string | null;
+}
+
 interface Draft {
   id: string;
   article?: Article;
@@ -94,12 +107,18 @@ interface Draft {
   versions: Version[];
   customImageUrl?: string;
   carouselPdfUrl?: string;
+  scheduledPost?: ScheduledPostSummary | null;
 }
 
 const ARCHETYPE_CONFIG: Record<
   string,
   { label: string; icon: string; activeColor: string }
 > = {
+  USER: {
+    label: "Your edit",
+    icon: "✍️",
+    activeColor: "bg-violet-600 text-white shadow-sm",
+  },
   "Executive Brief": {
     label: "Executive Brief",
     icon: "⚡",
@@ -114,6 +133,27 @@ const ARCHETYPE_CONFIG: Record<
     label: "Shopfloor Contrarian",
     icon: "💡",
     activeColor: "bg-sky-600 text-white shadow-sm",
+  },
+  // Rotated formats (API: prompts/templates/writer/post-formats.ts).
+  "Myth vs Reality": {
+    label: "Myth vs Reality",
+    icon: "⚖️",
+    activeColor: "bg-rose-600 text-white shadow-sm",
+  },
+  "Mini Case Study": {
+    label: "Mini Case Study",
+    icon: "🏭",
+    activeColor: "bg-amber-600 text-white shadow-sm",
+  },
+  "Self-Check Checklist": {
+    label: "Self-Check Checklist",
+    icon: "☑️",
+    activeColor: "bg-teal-600 text-white shadow-sm",
+  },
+  "Leadership Reflection": {
+    label: "Leadership Reflection",
+    icon: "🧭",
+    activeColor: "bg-indigo-600 text-white shadow-sm",
   },
 };
 
@@ -201,6 +241,183 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/** Next weekday at 09:30 local time: used when no suggested slot is available. */
+function defaultSlot(now: Date): Date {
+  const slot = new Date(now);
+  slot.setDate(slot.getDate() + 1);
+  slot.setHours(9, 30, 0, 0);
+  while (slot.getDay() === 0 || slot.getDay() === 6) {
+    slot.setDate(slot.getDate() + 1);
+  }
+  return slot;
+}
+
+// Unsaved editor text is kept in this browser so a reload, a crash or a
+// closed tab doesn't lose it.
+const LOCAL_EDIT_PREFIX = "ignova:draft-edit:";
+
+interface LocalEdit {
+  text: string;
+  savedAt: string;
+}
+
+function readLocalEdit(draftId: string): LocalEdit | null {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_EDIT_PREFIX + draftId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalEdit> | null;
+    return typeof parsed?.text === "string" &&
+      typeof parsed.savedAt === "string"
+      ? { text: parsed.text, savedAt: parsed.savedAt }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalEdit(draftId: string, edit: LocalEdit) {
+  try {
+    window.localStorage.setItem(
+      LOCAL_EDIT_PREFIX + draftId,
+      JSON.stringify(edit),
+    );
+  } catch {
+    // Storage full or blocked: autosave is best-effort.
+  }
+}
+
+function clearLocalEdit(draftId: string) {
+  try {
+    window.localStorage.removeItem(LOCAL_EDIT_PREFIX + draftId);
+  } catch {
+    // Storage blocked: nothing to clear.
+  }
+}
+
+const CHANNEL_LABELS: Record<string, string> = {
+  buffer: "IGNOVA Company Page",
+  personal: "personal LinkedIn profile",
+};
+
+function ScheduledPostBanner({
+  post,
+  isPublishing,
+  isRetrying,
+  retryDisabled,
+  onRetry,
+}: {
+  post: ScheduledPostSummary;
+  isPublishing: boolean;
+  isRetrying: boolean;
+  retryDisabled: boolean;
+  onRetry: () => void;
+}) {
+  const channel = CHANNEL_LABELS[post.publishingChannel ?? ""] ?? "LinkedIn";
+
+  if (post.status === "QUEUED") {
+    return (
+      <div
+        role="status"
+        className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-sky-500/40 bg-sky-500/10 p-4 text-sm text-sky-100"
+      >
+        <div className="flex items-start gap-2.5 min-w-0">
+          {isPublishing ? (
+            <Loader2 className="w-4 h-4 mt-0.5 shrink-0 animate-spin" />
+          ) : (
+            <Clock className="w-4 h-4 mt-0.5 shrink-0" />
+          )}
+          <div>
+            <p className="font-semibold">
+              {isPublishing
+                ? `Publishing to the ${channel}…`
+                : `Scheduled for ${formatWhen(post.scheduledFor)} on the ${channel}.`}
+            </p>
+            <p className="text-xs text-sky-200/80 mt-0.5">
+              The selected version is the one that publishes, so saving edits or
+              picking another version changes the post. To move or cancel it,
+              use the Calendar.
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/dashboard/calendar"
+          className="text-xs font-semibold text-sky-300 hover:underline shrink-0"
+        >
+          Open Calendar
+        </Link>
+      </div>
+    );
+  }
+
+  if (post.status === "PUBLISHED") {
+    return (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-100"
+      >
+        <p className="flex items-center gap-2.5 font-semibold">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          Published on the {channel}. Edits here no longer change the post.
+        </p>
+        {post.publishedUrl && (
+          <a
+            href={post.publishedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 hover:underline shrink-0"
+          >
+            View on LinkedIn <ExternalLink className="w-3 h-3" />
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  if (post.status === "FAILED") {
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-100"
+      >
+        <div className="flex items-start gap-2.5 min-w-0">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="font-semibold">Publishing to the {channel} failed.</p>
+            {post.errorMessage && (
+              <p className="text-xs text-rose-200/90 mt-0.5 break-words">
+                {post.errorMessage}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <Button
+            size="sm"
+            onClick={onRetry}
+            disabled={isRetrying || retryDisabled}
+            className="h-8 gap-1.5 bg-rose-600 hover:bg-rose-500 text-white"
+          >
+            {isRetrying ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RotateCcw className="w-3.5 h-3.5" />
+            )}
+            Retry now
+          </Button>
+          <Link
+            href="/dashboard/calendar"
+            className="text-xs font-semibold text-rose-300 hover:underline"
+          >
+            Reschedule in Calendar
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
+
 export default function DraftReviewPage({
   params,
 }: {
@@ -227,8 +444,20 @@ export default function DraftReviewPage({
   } | null>(null);
   const [publishingChannel, setPublishingChannel] = useState<
     "personal" | "buffer"
-  >("personal");
+  >("buffer");
   const [isBufferConfigured, setIsBufferConfigured] = useState(false);
+  const [hasLinkedInConnection, setHasLinkedInConnection] = useState(false);
+  // Schedule step: datetime-local value, its lower bound, and validation.
+  const [scheduleInput, setScheduleInput] = useState("");
+  const [scheduleMin, setScheduleMin] = useState("");
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [isScheduling, setIsScheduling] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+  // True for a few seconds after "Retry now", until the outcome is fetched.
+  const [awaitingPublish, setAwaitingPublish] = useState(false);
+  // Unsaved edits found in this browser when the page loaded.
+  const [restorable, setRestorable] = useState<LocalEdit | null>(null);
 
   // Media & Carousel state
   const [customImageUrl, setCustomImageUrl] = useState<string>("");
@@ -250,7 +479,6 @@ export default function DraftReviewPage({
       try {
         const res = await apiClient.get(`/content/drafts/${id}`);
         const data: Draft = res.data || res;
-        setDraft(data);
         if (data.versions && data.versions.length > 0) {
           const initial =
             data.versions.find((v) => v.id === data.selectedVersionId) ||
@@ -259,7 +487,24 @@ export default function DraftReviewPage({
           setEditedText(initial.content);
           setBaselineText(initial.content);
           setActiveScore(initial.scoreBreakdown || null);
+
+          // Offer to restore edits left unsaved in this browser, unless they
+          // match the saved text or the post is already out.
+          const local = readLocalEdit(id);
+          const published =
+            data.status === "PUBLISHED" ||
+            data.scheduledPost?.status === "PUBLISHED";
+          if (
+            local &&
+            !published &&
+            local.text.trim() !== initial.content.trim()
+          ) {
+            setRestorable(local);
+          } else if (local) {
+            clearLocalEdit(id);
+          }
         }
+        setDraft(data);
         if (data.customImageUrl) setCustomImageUrl(data.customImageUrl);
         if (data.carouselPdfUrl) setCarouselPdfUrl(data.carouselPdfUrl);
       } catch (err) {
@@ -271,12 +516,95 @@ export default function DraftReviewPage({
     async function fetchSettings() {
       try {
         const res = await apiClient.get("/auth/me");
-        setIsBufferConfigured(res.data.isBufferConfigured === true);
+        const bufferReady = res.data.isBufferConfigured === true;
+        const linkedInReady = res.data.hasLinkedInConnection === true;
+        setIsBufferConfigured(bufferReady);
+        setHasLinkedInConnection(linkedInReady);
+        // Prefer the Company Page (Make.com); fall back to a connected profile.
+        setPublishingChannel(
+          bufferReady || !linkedInReady ? "buffer" : "personal",
+        );
       } catch {}
     }
     fetchDraft();
     fetchSettings();
   }, [id]);
+
+  const scheduledPost = draft?.scheduledPost ?? null;
+  const isQueued = scheduledPost?.status === "QUEUED";
+  const isPublished =
+    scheduledPost?.status === "PUBLISHED" || draft?.status === "PUBLISHED";
+  // Scheduling owns the status of a queued or published post.
+  const isLocked = isQueued || isPublished;
+  const isDirty = editedText.trim() !== baselineText.trim();
+  const hasDraft = draft !== null;
+
+  // Autosave unsaved edits to this browser (debounced).
+  useEffect(() => {
+    if (!hasDraft) return;
+    // Keep an offered restore in storage until the user restores or
+    // discards it, unless they have started a new edit.
+    if (!isDirty && restorable) return;
+    const timer = window.setTimeout(() => {
+      if (isDirty) {
+        writeLocalEdit(id, {
+          text: editedText,
+          savedAt: new Date().toISOString(),
+        });
+      } else {
+        clearLocalEdit(id);
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [id, hasDraft, isDirty, restorable, editedText]);
+
+  // Warn before closing or reloading the tab with unsaved edits.
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
+  // After "Retry now", fetch the outcome once the publish run has had time.
+  useEffect(() => {
+    if (!awaitingPublish) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await apiClient.get(`/content/drafts/${id}`);
+        const data: Draft = res.data || res;
+        if (cancelled) return;
+        setDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: data.status,
+                scheduledPost: data.scheduledPost ?? null,
+              }
+            : prev,
+        );
+        if (data.scheduledPost?.status === "PUBLISHED") {
+          toast.success("Published to LinkedIn.");
+        } else if (data.scheduledPost?.status === "FAILED") {
+          toast.error(
+            data.scheduledPost.errorMessage || "Publishing failed again.",
+          );
+        }
+      } catch {
+        // Keep the last known state; the Calendar shows the outcome.
+      } finally {
+        if (!cancelled) setAwaitingPublish(false);
+      }
+    }, 8000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [awaitingPublish, id]);
 
   const resolvedImageUrl = customImageUrl || draft?.article?.imageUrl || null;
   const resolvedTitle =
@@ -288,10 +616,19 @@ export default function DraftReviewPage({
     draft?.topicKey || draft?.article?.topic || "MANUFACTURING_IN_INDIA";
 
   const handleSelectVariant = async (v: Version) => {
+    if (
+      isDirty &&
+      !confirm("Switch versions? Your unsaved edits will be discarded.")
+    ) {
+      return;
+    }
     setSelectedVersionId(v.id);
     setEditedText(v.content);
     setBaselineText(v.content);
     setActiveScore(v.scoreBreakdown || null);
+    // The selected version of a published post is the record of what went
+    // out, so only change it locally.
+    if (isPublished) return;
     try {
       await apiClient.put(`/content/drafts/${id}/select-version`, {
         versionId: v.id,
@@ -555,57 +892,147 @@ DESIGN REQUIREMENTS:
     toast.success("Opening ChatGPT with Ignova prompt!");
   };
 
+  /**
+   * Saves the editor text as a new version and selects it, which makes it
+   * the version that publishes. Throws if the save fails.
+   */
+  const saveEdits = async () => {
+    const originalText = baselineText;
+    const content = editedText;
+    const res = await apiClient.post(`/content/drafts/${id}/versions`, {
+      content,
+      generatedBy: "USER",
+    });
+    const updated = (res.data || res) as Partial<
+      Pick<Draft, "versions" | "selectedVersionId">
+    >;
+    const versions = updated.versions ?? [];
+    const saved =
+      versions.find((v) => v.id === updated.selectedVersionId) ?? versions[0];
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            versions: versions.length > 0 ? versions : prev.versions,
+            selectedVersionId:
+              updated.selectedVersionId ?? prev.selectedVersionId,
+          }
+        : prev,
+    );
+    if (saved) {
+      setSelectedVersionId(saved.id);
+      setActiveScore(saved.scoreBreakdown || null);
+    }
+    setBaselineText(content);
+    setRestorable(null);
+    clearLocalEdit(id);
+    // Learning signal for future drafts. It runs an LLM call, so the editor
+    // doesn't wait for it, and a failure doesn't undo the save.
+    void apiClient
+      .post(`/content/drafts/${id}/feedback`, {
+        originalText,
+        editedText: content,
+      })
+      .catch(() => undefined);
+  };
+
+  const handleSave = async () => {
+    if (!isDirty || isSaving || isPublished) return;
+    setIsSaving(true);
+    try {
+      await saveEdits();
+      toast.success(
+        isQueued
+          ? "Saved. The scheduled post will use this version."
+          : "Saved as a new version.",
+      );
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't save your edits."));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRestoreLocalEdit = () => {
+    if (!restorable) return;
+    setEditedText(restorable.text);
+    setRestorable(null);
+  };
+
+  const handleDiscardLocalEdit = () => {
+    clearLocalEdit(id);
+    setRestorable(null);
+  };
+
   const handleApprove = async () => {
-    if (!draft) return;
+    if (!draft || isLocked) return;
     try {
       setScheduleState("approving");
-      // If edited from the selected variant baseline, capture feedback + save new version (which locks selectedVersionId)
-      if (baselineText.trim() !== editedText.trim()) {
-        await apiClient.post(`/content/drafts/${id}/feedback`, {
-          originalText: baselineText,
-          editedText,
-        });
-        const vRes = await apiClient.post(`/content/drafts/${id}/versions`, {
-          content: editedText,
-          generatedBy: "USER",
-        });
-        const updatedDraft = vRes.data || vRes;
-        if (updatedDraft?.selectedVersionId) {
-          setSelectedVersionId(updatedDraft.selectedVersionId);
-        }
+      // What is in the editor becomes the selected version, the one that
+      // publishes.
+      if (isDirty) {
+        await saveEdits();
       } else if (selectedVersionId) {
         await apiClient.put(`/content/drafts/${id}/select-version`, {
           versionId: selectedVersionId,
         });
       }
 
-      await apiClient.put(`/content/drafts/${id}/status`, {
-        status: "APPROVED",
-      });
+      if (draft.status !== "APPROVED") {
+        await apiClient.put(`/content/drafts/${id}/status`, {
+          status: "APPROVED",
+        });
+        setDraft((prev) => (prev ? { ...prev, status: "APPROVED" } : prev));
+      }
 
       setScheduleState("recommending");
+      setScheduleError(null);
+      const now = new Date();
+      setScheduleMin(toLocalInputValue(now));
       try {
         const recRes = await apiClient.get(`/schedule/recommendation/${id}`);
-        setRecommendation(recRes.data || recRes);
-        setScheduleState("ready");
+        const rec = (recRes.data || recRes) as {
+          slot: string;
+          rationale: string;
+        };
+        const slot = new Date(rec.slot);
+        if (Number.isNaN(slot.getTime()) || slot.getTime() <= now.getTime()) {
+          throw new Error("No usable suggested slot");
+        }
+        setRecommendation(rec);
+        setScheduleInput(toLocalInputValue(slot));
       } catch {
-        toast.error(
-          "Approved! Failed to load AI schedule slot; schedule manually in Calendar.",
-        );
-        setScheduleState("idle");
+        setRecommendation(null);
+        setScheduleInput(toLocalInputValue(defaultSlot(now)));
+        toast.info("Approved. Couldn't load a suggested time, so pick one.");
       }
+      setScheduleState("ready");
     } catch (err) {
       console.error(err);
       setScheduleState("idle");
-      toast.error("Failed to approve draft.");
+      toast.error(getApiErrorMessage(err, "Failed to approve draft."));
     }
   };
 
   const handleConfirmSchedule = async () => {
+    const when = new Date(scheduleInput);
+    if (!scheduleInput || Number.isNaN(when.getTime())) {
+      setScheduleError("Pick a date and time.");
+      return;
+    }
+    if (when.getTime() <= Date.now()) {
+      setScheduleError("Pick a time in the future.");
+      return;
+    }
+    setScheduleError(null);
+    setIsScheduling(true);
     try {
+      // The queued post publishes the selected version, so save edits made
+      // after approving first.
+      if (isDirty) await saveEdits();
       await apiClient.post(`/schedule`, {
         draftId: id,
-        scheduledFor: recommendation?.slot,
+        scheduledFor: when.toISOString(),
         publishingChannel,
         mediaType: carouselPdfUrl
           ? "CAROUSEL_PDF"
@@ -613,22 +1040,62 @@ DESIGN REQUIREMENTS:
             ? "IMAGE"
             : "NONE",
       });
-      toast.success("Post scheduled successfully!");
+      toast.success(`Scheduled for ${formatWhen(when)}.`);
       router.push("/dashboard/calendar");
-    } catch {
-      toast.error("Failed to schedule post.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to schedule post."));
+    } finally {
+      setIsScheduling(false);
+    }
+  };
+
+  const handleRetry = async () => {
+    const post = draft?.scheduledPost;
+    if (!post || post.status !== "FAILED") return;
+    setIsRetrying(true);
+    try {
+      // Retry publishes the selected version, so save edits first.
+      if (isDirty) await saveEdits();
+      const res = await apiClient.post(`/schedule/${post.id}/retry`, {});
+      const updated = (res.data || res) as Partial<ScheduledPostSummary>;
+      setDraft((prev) =>
+        prev?.scheduledPost
+          ? {
+              ...prev,
+              status: "SCHEDULED",
+              scheduledPost: {
+                ...prev.scheduledPost,
+                status: "QUEUED",
+                errorMessage: null,
+                scheduledFor:
+                  updated.scheduledFor ?? prev.scheduledPost.scheduledFor,
+                publishingChannel:
+                  updated.publishingChannel ??
+                  prev.scheduledPost.publishingChannel,
+              },
+            }
+          : prev,
+      );
+      setAwaitingPublish(true);
+      toast.info("Publishing again now…");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't retry this post."));
+    } finally {
+      setIsRetrying(false);
     }
   };
 
   const handleReject = async () => {
+    if (isLocked) return;
     try {
       await apiClient.put(`/content/drafts/${id}/status`, {
         status: "REJECTED",
       });
+      clearLocalEdit(id);
       toast.info("Draft rejected");
       router.push("/dashboard/content");
-    } catch {
-      toast.error("Failed to reject draft.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to reject draft."));
     }
   };
 
@@ -657,7 +1124,16 @@ DESIGN REQUIREMENTS:
 
   const charCount = editedText.length;
   const isTooLong = charCount > 3000;
+  // Same band the quality score gives full length points for.
   const isOptimal = charCount >= 900 && charCount <= 1950;
+  const lockedReason = isPublished
+    ? "This post has already been published."
+    : isQueued
+      ? "This post is scheduled. Cancel it in the Calendar to change it."
+      : undefined;
+  const isSuggestedTime =
+    !!recommendation &&
+    scheduleInput === toLocalInputValue(new Date(recommendation.slot));
 
   const entities =
     draft.article?.analysis?.entities ||
@@ -675,7 +1151,7 @@ DESIGN REQUIREMENTS:
   return (
     <div className="flex flex-col min-h-full">
       {/* TOP STICKY BAR */}
-      <div className="border-b border-slate-800 bg-[#061124]/90 backdrop-blur-md px-8 py-4 flex items-center justify-between sticky top-0 z-20">
+      <div className="border-b border-slate-800 bg-[#061124]/90 backdrop-blur-md px-4 py-3 md:px-8 md:py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
         <div className="flex items-center gap-4 min-w-0">
           <Link
             href="/dashboard/content"
@@ -693,18 +1169,18 @@ DESIGN REQUIREMENTS:
           </span>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-3 shrink-0" title={lockedReason}>
           <Button
             variant="outline"
             onClick={handleReject}
-            disabled={scheduleState !== "idle"}
+            disabled={isLocked || scheduleState !== "idle"}
             className="border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300"
           >
             Reject
           </Button>
           <Button
             onClick={handleApprove}
-            disabled={isTooLong || scheduleState !== "idle"}
+            disabled={isLocked || isTooLong || scheduleState !== "idle"}
             className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold gap-2"
           >
             {scheduleState === "approving" ? (
@@ -717,17 +1193,35 @@ DESIGN REQUIREMENTS:
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Approve &amp; Schedule</span>
+                <span>
+                  {draft.status === "APPROVED" ? (
+                    "Schedule Post"
+                  ) : (
+                    <>Approve &amp; Schedule</>
+                  )}
+                </span>
               </>
             )}
           </Button>
         </div>
       </div>
 
+      {scheduledPost && scheduledPost.status !== "CANCELED" && (
+        <div className="px-4 pt-4 md:px-8">
+          <ScheduledPostBanner
+            post={scheduledPost}
+            isPublishing={awaitingPublish}
+            isRetrying={isRetrying}
+            retryDisabled={isTooLong}
+            onRetry={handleRetry}
+          />
+        </div>
+      )}
+
       {/* 2-COLUMN SPLIT */}
       <div className="flex-1 flex flex-col lg:flex-row">
         {/* LEFT: Source Intelligence & Visual/Carousel Studio */}
-        <div className="lg:w-1/2 p-8 space-y-6 border-b lg:border-b-0 lg:border-r border-slate-800">
+        <div className="lg:w-1/2 p-4 md:p-8 space-y-6 border-b lg:border-b-0 lg:border-r border-slate-800">
           <Card className="bg-[#0c1b33] border-slate-800 text-white">
             <CardHeader className="pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
@@ -983,43 +1477,82 @@ DESIGN REQUIREMENTS:
         </div>
 
         {/* RIGHT: Quality Scorer, Rewrite Studio, Editor & LinkedIn Preview */}
-        <div className="lg:w-1/2 p-8 space-y-6">
-          {scheduleState === "ready" && recommendation && (
+        <div className="lg:w-1/2 p-4 md:p-8 space-y-6">
+          {scheduleState === "ready" && (
             <Card className="bg-[#0c1b33] border-2 border-orange-500/60 text-white shadow-lg">
               <CardHeader className="pb-3 border-b border-slate-800">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <div>
                     <CardTitle className="text-base font-bold">
-                      AI Schedule Recommendation
+                      Schedule this post
                     </CardTitle>
                     <p className="text-xs text-slate-400">
-                      Optimized for Indian Plant Heads &amp; CXO hours (IST)
+                      Approved. Pick when and where it goes out.
                     </p>
                   </div>
-                  <Badge className="bg-orange-500/20 text-orange-300 border-orange-500/30">
-                    Recommended Slot
-                  </Badge>
+                  {isSuggestedTime && (
+                    <Badge className="bg-orange-500/20 text-orange-300 border-orange-500/30">
+                      Suggested time
+                    </Badge>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="pt-4 space-y-4">
-                <div className="bg-slate-900/70 border border-slate-700 rounded-lg p-3.5">
-                  <div className="text-xs font-semibold text-orange-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                <div className="bg-slate-900/70 border border-slate-700 rounded-lg p-3.5 space-y-2">
+                  <Label
+                    htmlFor="schedule-time"
+                    className="text-xs font-semibold text-orange-400 uppercase tracking-wider flex items-center gap-1.5"
+                  >
                     <Clock className="w-3.5 h-3.5" />
-                    Publishing Window
+                    Publishing time (your local time)
+                  </Label>
+                  <input
+                    id="schedule-time"
+                    type="datetime-local"
+                    value={scheduleInput}
+                    min={scheduleMin || undefined}
+                    onChange={(e) => {
+                      setScheduleInput(e.target.value);
+                      setScheduleError(null);
+                    }}
+                    aria-invalid={!!scheduleError}
+                    aria-describedby="schedule-time-help"
+                    className="w-full h-9 px-3 text-sm rounded-md border border-slate-700 bg-slate-950 text-white [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  />
+                  <div
+                    id="schedule-time-help"
+                    className="text-xs text-slate-400"
+                  >
+                    {recommendation ? (
+                      <>
+                        Suggested: {formatWhen(recommendation.slot)}.{" "}
+                        {recommendation.rationale}
+                        {!isSuggestedTime && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setScheduleInput(
+                                toLocalInputValue(
+                                  new Date(recommendation.slot),
+                                ),
+                              );
+                              setScheduleError(null);
+                            }}
+                            className="ml-1 font-semibold text-orange-400 hover:underline"
+                          >
+                            Use suggested time
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      "No suggested time is available. Weekday mornings (IST) usually reach plant and operations leaders best."
+                    )}
                   </div>
-                  <div className="text-base font-bold text-white">
-                    {new Date(recommendation.slot).toLocaleString(undefined, {
-                      weekday: "long",
-                      year: "numeric",
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1">
-                    {recommendation.rationale}
-                  </p>
+                  {scheduleError && (
+                    <p role="alert" className="text-xs text-rose-300">
+                      {scheduleError}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -1029,23 +1562,13 @@ DESIGN REQUIREMENTS:
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setPublishingChannel("personal")}
-                      className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-semibold transition-all ${
-                        publishingChannel === "personal"
-                          ? "bg-[#0a66c2] text-white border-[#0a66c2]"
-                          : "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"
-                      }`}
-                    >
-                      <User className="w-4 h-4" /> Personal Profile
-                    </button>
-                    <button
-                      type="button"
                       onClick={() =>
                         isBufferConfigured && setPublishingChannel("buffer")
                       }
                       disabled={!isBufferConfigured}
+                      aria-pressed={publishingChannel === "buffer"}
                       className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-semibold transition-all ${
-                        publishingChannel === "buffer"
+                        publishingChannel === "buffer" && isBufferConfigured
                           ? "bg-orange-600 text-white border-orange-600"
                           : isBufferConfigured
                             ? "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"
@@ -1054,24 +1577,80 @@ DESIGN REQUIREMENTS:
                     >
                       <Building2 className="w-4 h-4" /> IGNOVA Company Page
                     </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        hasLinkedInConnection &&
+                        setPublishingChannel("personal")
+                      }
+                      disabled={!hasLinkedInConnection}
+                      aria-pressed={publishingChannel === "personal"}
+                      className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-semibold transition-all ${
+                        publishingChannel === "personal" &&
+                        hasLinkedInConnection
+                          ? "bg-[#0a66c2] text-white border-[#0a66c2]"
+                          : hasLinkedInConnection
+                            ? "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"
+                            : "bg-slate-900/40 border-slate-800 text-slate-500 cursor-not-allowed"
+                      }`}
+                    >
+                      <User className="w-4 h-4" /> Personal Profile
+                    </button>
                   </div>
+                  {!isBufferConfigured && !hasLinkedInConnection ? (
+                    <p className="text-xs text-rose-300 flex items-start gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      No publishing destination is set up. Add the Make.com
+                      webhook (COMPANY_PAGE_WEBHOOK_URL) or connect LinkedIn in{" "}
+                      <Link
+                        href="/dashboard/settings"
+                        className="underline hover:text-rose-200"
+                      >
+                        Settings
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-400">
+                      {publishingChannel === "buffer"
+                        ? "Posts to the IGNOVA CONSULTING Company Page through your Make.com scenario."
+                        : "Posts to your connected personal LinkedIn profile."}
+                      {!hasLinkedInConnection &&
+                        " Personal profile is not connected."}
+                    </p>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-3 pt-2 border-t border-slate-800">
+                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800">
                   <Button
                     onClick={handleConfirmSchedule}
-                    className="flex-1 bg-orange-600 hover:bg-orange-500 text-white font-semibold"
+                    disabled={
+                      isScheduling ||
+                      isTooLong ||
+                      (publishingChannel === "buffer"
+                        ? !isBufferConfigured
+                        : !hasLinkedInConnection)
+                    }
+                    className="flex-1 gap-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold"
                   >
+                    {isScheduling && (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    )}
                     Confirm &amp; Queue Post
                   </Button>
                   <Button
                     variant="outline"
-                    onClick={() => router.push("/dashboard/calendar")}
+                    onClick={() => setScheduleState("idle")}
+                    disabled={isScheduling}
                     className="border-slate-700 text-slate-300"
                   >
-                    View Calendar
+                    Not now
                   </Button>
                 </div>
+                <p className="text-xs text-slate-500">
+                  &quot;Not now&quot; keeps the draft approved. Schedule it
+                  later from this page.
+                </p>
               </CardContent>
             </Card>
           )}
@@ -1114,8 +1693,11 @@ DESIGN REQUIREMENTS:
                         >
                           <span>{config?.icon || "📝"}</span>
                           <span>
-                            {config?.label ||
-                              `v${v.versionNumber} (${v.generatedBy})`}
+                            {!config
+                              ? `v${v.versionNumber} (${v.generatedBy})`
+                              : v.generatedBy === "USER"
+                                ? `${config.label} (v${v.versionNumber})`
+                                : config.label}
                           </span>
                           {typeof v.qualityScore === "number" && (
                             <span className="opacity-80 text-[10px]">
@@ -1167,19 +1749,21 @@ DESIGN REQUIREMENTS:
 
               {/* 1-Click AI Rewrite Toolbar */}
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: "sharpen-hook", label: "Sharpen 210c Hook" },
-                  { id: "concise-mobile", label: "Tighten for Mobile" },
-                  { id: "add-india-case", label: "Add India Plant Context" },
-                  { id: "convert-playbook", label: "Format as Playbook" },
-                ].map((btn) => (
+                {(
+                  [
+                    { id: "sharpen-hook", label: "Sharpen 210c Hook" },
+                    { id: "concise-mobile", label: "Tighten for Mobile" },
+                    { id: "add-india-case", label: "Add India Plant Context" },
+                    { id: "convert-playbook", label: "Format as Playbook" },
+                  ] as const
+                ).map((btn) => (
                   <Button
                     key={btn.id}
                     type="button"
                     size="sm"
                     variant="outline"
                     disabled={isRewriting}
-                    onClick={() => handleRewrite(btn.id as any)}
+                    onClick={() => handleRewrite(btn.id)}
                     className="h-7 text-[11px] gap-1 border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-orange-300"
                   >
                     <Wand2 className="w-3 h-3 text-orange-400" />
@@ -1211,17 +1795,49 @@ DESIGN REQUIREMENTS:
                 </Button>
               </div>
 
+              {restorable && (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/40 bg-sky-500/10 p-3 text-xs text-sky-100"
+                >
+                  <span>
+                    You have unsaved edits from {formatWhen(restorable.savedAt)}{" "}
+                    in this browser.
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleRestoreLocalEdit}
+                      className="h-7 gap-1 text-xs bg-sky-600 hover:bg-sky-500 text-white"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" /> Restore
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleDiscardLocalEdit}
+                      className="h-7 text-xs border-slate-700 bg-slate-900 text-slate-300"
+                    >
+                      Discard
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               <textarea
                 id="editor"
+                aria-label="Post text"
                 value={editedText}
                 onChange={(e) => setEditedText(e.target.value)}
                 className="w-full min-h-[340px] p-4 rounded-lg border border-slate-700 bg-slate-950 text-slate-100 font-sans text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-500 resize-y"
                 placeholder="Compose or edit your LinkedIn post here..."
               />
 
-              <div className="flex items-center justify-between text-xs pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
                 <span className="text-slate-400">
-                  Sweet spot: 1,100–1,750 chars with 3–5 hashtags
+                  Best: 900–1,950 characters with 3–5 hashtags
                 </span>
                 <span
                   className={`font-semibold ${
@@ -1234,6 +1850,30 @@ DESIGN REQUIREMENTS:
                 >
                   {charCount} / 3000 chars
                 </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                <span className="text-xs text-slate-400" aria-live="polite">
+                  {isPublished
+                    ? "This post is published, so saving is off."
+                    : isDirty
+                      ? "Unsaved changes, kept in this browser until you save."
+                      : "All changes saved."}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSave}
+                  disabled={!isDirty || isSaving || isPublished}
+                  className="h-8 gap-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-white"
+                >
+                  {isSaving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  Save as new version
+                </Button>
               </div>
             </CardContent>
           </Card>

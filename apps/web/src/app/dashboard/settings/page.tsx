@@ -12,14 +12,54 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import apiClient from "@/lib/api/api-client";
-import { Sliders, Sparkles, Shield, Info } from "lucide-react";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { Sliders } from "lucide-react";
+
+const codeClass = "text-xs bg-muted px-1 py-0.5 rounded";
+
+/** Make.com scenario that publishes to the Company Page and confirms each post. */
+function MakeScenarioSteps() {
+  return (
+    <ol className="text-sm text-muted-foreground list-decimal pl-4 space-y-1.5">
+      <li>
+        <strong>Webhooks &rarr; Custom webhook</strong>. Copy its URL into
+        Render as <code className={codeClass}>COMPANY_PAGE_WEBHOOK_URL</code>.
+      </li>
+      <li>
+        <strong>HTTP &rarr; Get a file</strong> from{" "}
+        <code className={codeClass}>imageUrl</code> (the branded cover).
+      </li>
+      <li>
+        <strong>LinkedIn &rarr; Company Page image post</strong> using that
+        file, with <code className={codeClass}>content</code> as the post text.
+      </li>
+      <li>
+        <strong>Webhooks &rarr; Webhook response</strong>: status{" "}
+        <code className={codeClass}>200</code>, body{" "}
+        <code className={codeClass}>
+          {'{"postUrn": "<id from the LinkedIn step>"}'}
+        </code>
+        . The app then stores the real post link.
+      </li>
+      <li>
+        Right-click the LinkedIn module &rarr;{" "}
+        <strong>Add error handler</strong> &rarr;{" "}
+        <strong>Webhook response</strong> with status{" "}
+        <code className={codeClass}>500</code>. A failed post then shows as
+        Failed with a Retry button instead of &quot;Published&quot;.
+      </li>
+    </ol>
+  );
+}
 
 export default function SettingsPage() {
   const { data: session } = useSession();
   const [isLinkedInConnected, setIsLinkedInConnected] = useState(false);
   const [isBufferConfigured, setIsBufferConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordLoading, setPasswordLoading] = useState(false);
 
   // Quality Thresholds
@@ -35,10 +75,11 @@ export default function SettingsPage() {
         setIsBufferConfigured(res.data.isBufferConfigured === true);
 
         try {
-          const tRes: any = await apiClient.get(
-            "/admin/feature-flags/thresholds",
-          );
-          const t = tRes?.data || tRes;
+          const tRes = await apiClient.get("/admin/feature-flags/thresholds");
+          const t = (tRes?.data || tRes) as {
+            analysisThreshold?: number;
+            hunterThreshold?: number;
+          };
           if (t?.analysisThreshold !== undefined) {
             setAnalysisThreshold(t.analysisThreshold.toString());
           }
@@ -97,19 +138,29 @@ export default function SettingsPage() {
     }
   };
 
-  const handleChangePassword = async () => {
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentPassword) {
+      toast.error("Enter your current password.");
+      return;
+    }
     if (!newPassword || newPassword.length < 6) {
-      toast.error("Password must be at least 6 characters.");
+      toast.error("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("The new passwords don't match.");
       return;
     }
     setPasswordLoading(true);
     try {
-      await apiClient.post("/auth/password", { newPassword });
+      await apiClient.post("/auth/password", { currentPassword, newPassword });
       toast.success("Password updated successfully.");
+      setCurrentPassword("");
       setNewPassword("");
-    } catch (e) {
-      console.error("Failed to update password", e);
-      toast.error("Failed to update password.");
+      setConfirmPassword("");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to update password."));
     } finally {
       setPasswordLoading(false);
     }
@@ -265,50 +316,48 @@ export default function SettingsPage() {
                 Checking status...
               </p>
             ) : isBufferConfigured ? (
-              <div className="border rounded-md p-4 bg-muted/20">
-                <div className="flex items-center space-x-4">
-                  <div className="w-16 h-16 bg-[#168ee1] rounded-md flex items-center justify-center text-2xl font-bold text-white">
-                    B
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-lg">
-                      Company Page Webhook Connected
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                      IGNOVA CONSULTING (Org #145446950) Publishing Active
-                    </p>
+              <div className="space-y-3">
+                <div className="border rounded-md p-4 bg-muted/20">
+                  <div className="flex items-center space-x-4">
+                    <div className="w-16 h-16 bg-[#168ee1] rounded-md flex items-center justify-center text-2xl font-bold text-white">
+                      B
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-lg">
+                        Company Page Webhook Connected
+                      </h3>
+                      <p className="text-sm text-muted-foreground">
+                        IGNOVA CONSULTING (Org #145446950) Publishing Active
+                      </p>
+                    </div>
                   </div>
                 </div>
+                <details className="rounded-md border border-zinc-800 p-3">
+                  <summary className="cursor-pointer text-sm font-medium">
+                    Make.com scenario checklist
+                  </summary>
+                  <div className="pt-3">
+                    <MakeScenarioSteps />
+                  </div>
+                </details>
               </div>
             ) : (
               <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">
                   Connect Make.com (free) to publish to your LinkedIn Company
-                  Page without needing the Community Management API.
+                  Page without needing the Community Management API. Create a
+                  free scenario at{" "}
+                  <a
+                    href="https://make.com"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    make.com
+                  </a>{" "}
+                  with these modules:
                 </p>
-                <ol className="text-sm text-muted-foreground list-decimal pl-4 space-y-1">
-                  <li>
-                    Create a free scenario at{" "}
-                    <a
-                      href="https://make.com"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      make.com
-                    </a>
-                  </li>
-                  <li>
-                    Add: <strong>Webhooks</strong> &rarr;{" "}
-                    <strong>LinkedIn &rarr; Create a Company Update</strong>
-                  </li>
-                  <li>
-                    Copy the webhook URL and add it to Render as{" "}
-                    <code className="text-xs bg-muted px-1 py-0.5 rounded">
-                      COMPANY_PAGE_WEBHOOK_URL
-                    </code>
-                  </li>
-                </ol>
+                <MakeScenarioSteps />
                 <Button
                   id="setup-make-btn"
                   variant="outline"
@@ -328,24 +377,60 @@ export default function SettingsPage() {
             <CardTitle>Security</CardTitle>
             <CardDescription>Update your account password.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">New Password</label>
-              <input
-                type="password"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter new password"
-              />
-            </div>
-            <Button
-              className="w-full"
-              onClick={handleChangePassword}
-              disabled={passwordLoading || !newPassword}
-            >
-              {passwordLoading ? "Updating..." : "Update Password"}
-            </Button>
+          <CardContent>
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              {(
+                [
+                  {
+                    id: "current-password",
+                    label: "Current Password",
+                    value: currentPassword,
+                    set: setCurrentPassword,
+                    autoComplete: "current-password",
+                  },
+                  {
+                    id: "new-password",
+                    label: "New Password (at least 6 characters)",
+                    value: newPassword,
+                    set: setNewPassword,
+                    autoComplete: "new-password",
+                  },
+                  {
+                    id: "confirm-password",
+                    label: "Confirm New Password",
+                    value: confirmPassword,
+                    set: setConfirmPassword,
+                    autoComplete: "new-password",
+                  },
+                ] as const
+              ).map((field) => (
+                <div key={field.id} className="space-y-2">
+                  <label htmlFor={field.id} className="text-sm font-medium">
+                    {field.label}
+                  </label>
+                  <input
+                    id={field.id}
+                    type="password"
+                    autoComplete={field.autoComplete}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    value={field.value}
+                    onChange={(e) => field.set(e.target.value)}
+                  />
+                </div>
+              ))}
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={
+                  passwordLoading ||
+                  !currentPassword ||
+                  !newPassword ||
+                  !confirmPassword
+                }
+              >
+                {passwordLoading ? "Updating..." : "Update Password"}
+              </Button>
+            </form>
           </CardContent>
         </Card>
       </div>

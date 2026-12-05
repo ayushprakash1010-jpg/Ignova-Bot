@@ -32,21 +32,33 @@ const navItems = [
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
-export function SidebarNav() {
-  const pathname = usePathname();
+/**
+ * The nav item for the current page: the longest href that is the path or a
+ * parent of it, so /dashboard/settings/feedback highlights only "AI Feedback".
+ */
+function activeHrefFor(pathname: string | null): string | undefined {
+  if (!pathname) return undefined;
+  return navItems
+    .map((item) => item.href)
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
+export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+  const activeHref = activeHrefFor(usePathname());
 
   return (
     <nav className="flex-1 px-3 py-6 space-y-1">
       {navItems.map((item) => {
-        const isActive =
-          pathname === item.href ||
-          (item.href !== "/dashboard" && pathname?.startsWith(item.href));
+        const isActive = item.href === activeHref;
         const Icon = item.icon;
 
         return (
           <Link
             key={item.href}
             href={item.href}
+            onNavigate={onNavigate}
+            aria-current={isActive ? "page" : undefined}
             className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
               isActive
                 ? "bg-orange-500/10 text-orange-400 font-medium border border-orange-500/20"
