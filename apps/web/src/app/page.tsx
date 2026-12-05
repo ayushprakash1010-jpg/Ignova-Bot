@@ -138,17 +138,17 @@ export default function LandingPage() {
             <h3 className="text-lg font-bold mb-2">Hybrid News + Playbooks</h3>
             <p className="text-slate-400 text-sm leading-relaxed">
               Full-article scraping for India factory capex &amp; IIoT combined
-              with a 36-subtopic Lean, Six Sigma &amp; leadership rotation.
+              with a 72-subtopic playbook rotation across all six pillars.
             </p>
           </div>
           <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800">
             <Network className="w-6 h-6 text-sky-400 mb-4" />
             <h3 className="text-lg font-bold mb-2">
-              3 Archetypes + Readiness Score
+              Rotating Formats + Readiness Score
             </h3>
             <p className="text-slate-400 text-sm leading-relaxed">
-              Executive Brief, Framework &amp; Playbook, and Shopfloor
-              Contrarian drafts scored on 210-char hooks &amp; mobile cadence.
+              Three drafts per story in rotating formats, from Executive Brief
+              to Myth vs Reality, scored on 210-char hooks &amp; mobile cadence.
             </p>
           </div>
           <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800">
