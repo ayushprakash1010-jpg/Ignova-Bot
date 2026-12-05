@@ -242,8 +242,10 @@ export const PLAYBOOK_CATALOG: readonly PlaybookCatalogEntry[] = [
   },
   {
     topic: ArticleTopic.BUILDING_LEADERS,
-    title:
+    title: 'From Training Attendance to Measurable Plant Performance',
+    previousTitles: [
       'From Training Attendance to Measurable Plant Performance (The Ignova Triage Approach)',
+    ],
     angle:
       'Why classroom workshops fail without 30-60-90 day shop-floor application projects tied to productivity metrics.',
     targetAudience: 'CHROs, L&D Directors, Business Heads',

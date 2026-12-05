@@ -606,7 +606,9 @@ export default function DraftReviewPage({
     };
   }, [awaitingPublish, id]);
 
-  const resolvedImageUrl = customImageUrl || draft?.article?.imageUrl || null;
+  // Only an image made or uploaded here is shown and posted. Without one the
+  // IGNOVA cover is used; the news site's own photo is never posted.
+  const resolvedImageUrl = customImageUrl || null;
   const resolvedTitle =
     draft?.article?.title ||
     draft?.topic?.name ||
@@ -1034,9 +1036,10 @@ DESIGN REQUIREMENTS:
         draftId: id,
         scheduledFor: when.toISOString(),
         publishingChannel,
+        // News posts keep a picture: the IGNOVA cover replaces the news photo.
         mediaType: carouselPdfUrl
           ? "CAROUSEL_PDF"
-          : resolvedImageUrl
+          : resolvedImageUrl || draft?.article?.imageUrl
             ? "IMAGE"
             : "NONE",
       });
@@ -1617,6 +1620,13 @@ DESIGN REQUIREMENTS:
                         : "Posts to your connected personal LinkedIn profile."}
                       {!hasLinkedInConnection &&
                         " Personal profile is not connected."}
+                    </p>
+                  )}
+                  {carouselPdfUrl && publishingChannel === "buffer" && (
+                    <p className="text-xs text-amber-300 flex items-start gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      Make.com posts only an image to the Company Page, so this
+                      post goes out with its cover image, not the PDF carousel.
                     </p>
                   )}
                 </div>
