@@ -77,7 +77,7 @@ export class PublisherCron {
         draft: {
           include: {
             versions: { orderBy: { versionNumber: 'desc' } },
-            article: { select: { imageUrl: true, title: true } },
+            article: { select: { title: true } },
             topic: { select: { name: true } },
           },
         },
@@ -152,10 +152,15 @@ export class PublisherCron {
             post.draft.topic?.name ||
             IGNOVA_BRAND.subTagline;
 
+          // An image made or uploaded in the editor, else the IGNOVA cover with
+          // the pillar's stock visual. The news site's own photo is never
+          // posted: it belongs to the publisher or its photo agency.
+          const topicParam = post.draft.topicKey
+            ? `&topic=${encodeURIComponent(post.draft.topicKey)}`
+            : '';
           const resolvedImageUrl =
             post.draft.customImageUrl ||
-            post.draft.article?.imageUrl ||
-            `${frontendUrl}/api/og?title=${encodeURIComponent(fallbackTitle)}&source=${encodeURIComponent(IGNOVA_BRAND.name)}`;
+            `${frontendUrl}/api/og?title=${encodeURIComponent(fallbackTitle)}&source=${encodeURIComponent(IGNOVA_BRAND.name)}${topicParam}`;
           const carouselPdfUrl = post.draft.carouselPdfUrl || null;
 
           let publishedUrl: string | null;
