@@ -3,6 +3,15 @@ import * as cheerio from 'cheerio';
 import { Readability } from '@mozilla/readability';
 import { SsrfGuardService } from '../../../common/security/ssrf-guard.service';
 
+/** True only when the host is Google News itself, not when the URL merely mentions it. */
+export function isGoogleNewsUrl(url: string): boolean {
+  try {
+    return new URL(url).hostname === 'news.google.com';
+  } catch {
+    return false;
+  }
+}
+
 export interface ExtractedArticlePayload {
   resolvedUrl: string;
   title?: string;
@@ -26,9 +35,13 @@ export class ArticleExtractorService {
   async extractFromUrl(rawUrl: string): Promise<ExtractedArticlePayload> {
     let resolvedUrl = rawUrl;
     try {
-      if (rawUrl.includes('news.google.com')) {
+      // Check the URL as given before any request, including the Google News
+      // resolver below; the decoded URL is checked again before it is fetched.
+      this.ssrfGuard.assertSafeUrl(rawUrl);
+
+      if (isGoogleNewsUrl(rawUrl)) {
         const decoded = await this.resolveGoogleNewsUrl(rawUrl);
-        if (decoded && !decoded.includes('news.google.com')) {
+        if (decoded && !isGoogleNewsUrl(decoded)) {
           resolvedUrl = decoded;
         }
       }
