@@ -25,7 +25,8 @@ function makePost(overrides: Record<string, unknown> = {}) {
       id: 'draft-1',
       targetPlatform: 'LINKEDIN',
       selectedVersionId: 'v1',
-      customImageUrl: null,
+      topicKey: 'SIX_SIGMA',
+      customImageUrl: null as string | null,
       carouselPdfUrl: null,
       versions: [
         { id: 'v2', content: 'Newer unselected version' },
@@ -98,7 +99,10 @@ describe('PublisherCron.publishDuePosts', () => {
     expect(bufferPublisher.publishToLinkedInCompanyPage).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Selected version',
-        imageUrl: 'https://img.example/cover.png',
+        // The IGNOVA cover for the post's pillar, never the news site's photo.
+        imageUrl: expect.stringMatching(
+          /^https:\/\/ignova-bot\.vercel\.app\/api\/og\?title=Title&source=.+&topic=SIX_SIGMA$/,
+        ),
         mediaType: 'IMAGE',
         scheduledPostId: 'post-1',
       }),
@@ -119,6 +123,20 @@ describe('PublisherCron.publishDuePosts', () => {
       scheduledPostId: 'post-1',
     });
     expect(mockRedisDel).toHaveBeenCalledWith('cron:publisher:lock');
+  });
+
+  it('posts the image made in the editor instead of the IGNOVA cover', async () => {
+    const post = makePost();
+    post.draft.customImageUrl = 'https://blob.example/ignova-infographic.png';
+    const { cron, bufferPublisher } = setup([post]);
+
+    await cron.publishDuePosts();
+
+    expect(bufferPublisher.publishToLinkedInCompanyPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        imageUrl: 'https://blob.example/ignova-infographic.png',
+      }),
+    );
   });
 
   it('marks a personal-profile post FAILED (never PUBLISHED) when LinkedIn is not connected', async () => {
