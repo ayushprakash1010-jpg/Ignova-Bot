@@ -73,7 +73,7 @@ export class ClusterFinalizationCron {
         const result = await this.observability.trackRun(
           {
             runType: 'cluster-synthesis',
-            model: process.env.GEMINI_MODEL_FAST || 'gemini-2.5-flash-lite',
+            model: process.env.GEMINI_MODEL_FAST || 'gemini-3.5-flash-lite',
             contextId: cluster.id,
           },
           () =>

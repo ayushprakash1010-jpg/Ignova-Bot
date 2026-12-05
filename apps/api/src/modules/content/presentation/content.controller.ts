@@ -212,7 +212,7 @@ ${body.content}`;
     const rewritten = await this.observability.trackRun(
       {
         runType: 'draft-rewrite',
-        model: process.env.GEMINI_MODEL_SMART || 'gemini-2.5-flash',
+        model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
         contextId: id,
       },
       () => this.llm.generateText(prompt, { task: 'writer', temperature: 0.4 }),
@@ -271,7 +271,7 @@ ${body.content}`;
         runType: 'custom-generation',
         promptKey: 'writer-industry-news',
         promptVersion: 'v1',
-        model: process.env.GEMINI_MODEL_SMART || 'gemini-2.5-flash',
+        model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
       },
       () =>
         this.llm.generateStructured(prompt, customVariantsSchema, {

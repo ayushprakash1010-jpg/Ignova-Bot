@@ -11,6 +11,8 @@ export interface AgentRunContext {
 }
 
 const COST_PER_TOKEN: Record<string, { input: number; output: number }> = {
+  'gemini-3.5-flash': { input: 0, output: 0 },
+  'gemini-3.5-flash-lite': { input: 0, output: 0 },
   'gemini-2.5-flash': { input: 0, output: 0 },
   'gemini-2.5-flash-lite': { input: 0, output: 0 },
   'gemini-embedding-001': { input: 0, output: 0 },

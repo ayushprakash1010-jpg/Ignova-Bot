@@ -96,10 +96,10 @@ export class GeminiProvider {
     );
     this.fastModel =
       this.configService.get<string>('GEMINI_MODEL_FAST') ||
-      'gemini-2.5-flash-lite';
+      'gemini-3.5-flash-lite';
     this.smartModel =
       this.configService.get<string>('GEMINI_MODEL_SMART') ||
-      'gemini-2.5-flash';
+      'gemini-3.5-flash';
   }
 
   resolveModel(options?: LlmOptions): string {

@@ -88,7 +88,7 @@ export class TrendGenerationProcessor {
           runType: 'trend-generation',
           promptKey,
           promptVersion: promptVersion.version,
-          model: process.env.GEMINI_MODEL_SMART || 'gemini-2.5-flash',
+          model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
           contextId: trend.id,
         },
         () =>

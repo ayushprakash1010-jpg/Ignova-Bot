@@ -90,7 +90,7 @@ async function extractInfographicDataWithGemini(
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
 
-  const model = process.env.GEMINI_MODEL_FAST || "gemini-2.5-flash-lite";
+  const model = process.env.GEMINI_MODEL_FAST || "gemini-3.5-flash-lite";
   const prompt = `You are a senior manufacturing operations advisor for IGNOVA CONSULTING ("Connecting Shop Floor to Boardroom").
 Extract structured JSON ONLY for a 16:9 LinkedIn Executive Infographic Slide:
 - categoryTag: uppercase 2-4 words (default "${topicTag}")

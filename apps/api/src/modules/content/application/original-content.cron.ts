@@ -132,7 +132,7 @@ Return concise bullet points with real numbers or verifiable operational practic
           runType: 'playbook-generation',
           promptKey: 'writer-playbook',
           promptVersion: 'v1',
-          model: process.env.GEMINI_MODEL_SMART || 'gemini-2.5-flash',
+          model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
           contextId: fallbackSubtopic.id,
         },
         () =>
