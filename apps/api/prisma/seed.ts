@@ -21,6 +21,12 @@ async function main() {
       description: 'Enable/disable trend detection',
     },
     {
+      key: 'feature.trend_auto_generation',
+      value: 'false',
+      description:
+        'Enable/disable automatic draft generation from detected trends',
+    },
+    {
       key: 'feature.feedback_learning',
       value: 'true',
       description: 'Enable/disable feedback learning',
@@ -47,19 +53,46 @@ async function main() {
     },
     {
       key: 'config.analysis_threshold',
-      value: '7.5',
+      value: '8.2',
       description: 'Min impactScore for standard feeds to trigger generation',
     },
     {
       key: 'config.hunter_threshold',
-      value: '6.8',
+      value: '7.8',
       description:
         'Min impactScore for AI Hunter articles to trigger generation',
     },
     {
+      key: 'config.max_daily_article_drafts',
+      value: '8',
+      description: 'Max active article drafts kept per IST day',
+    },
+    {
+      key: 'config.max_daily_pillar_drafts',
+      value: '3',
+      description: 'Max active article drafts per pillar per IST day',
+    },
+    {
+      key: 'config.max_daily_cluster_drafts',
+      value: '2',
+      description: 'Max cluster drafts generated per IST day',
+    },
+    {
+      key: 'config.tier1_override_score',
+      value: '9.0',
+      description:
+        'Score threshold allowed to bypass daily cap via Tier-1 overflow',
+    },
+    {
       key: 'config.cluster_similarity',
-      value: '0.80',
+      value: '0.85',
       description: 'Cosine similarity threshold for clustering',
+    },
+    {
+      key: 'config.min_cluster_articles',
+      value: '3',
+      description:
+        'Minimum relevant articles required before finalizing a story cluster',
     },
     {
       key: 'config.cluster_window_hours',
@@ -68,7 +101,7 @@ async function main() {
     },
     {
       key: 'config.trend_score_threshold',
-      value: '15',
+      value: '600',
       description: 'Weighted score to classify a trend',
     },
     {
@@ -143,7 +176,7 @@ async function main() {
     },
     {
       name: 'Business Standard — Industry',
-      url: 'https://news.google.com/rss/search?q=site:business-standard.com+India+manufacturing+factory+PLI&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=site:business-standard.com+India+manufacturing+factory+PLI+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -179,7 +212,7 @@ async function main() {
     },
     {
       name: 'Make in India & PLI Manufacturing — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Make+in+India%22+OR+%22PLI+scheme%22+OR+%22new+manufacturing+plant%22+India&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=%22Make+in+India%22+OR+%22PLI+scheme%22+OR+%22new+manufacturing+plant%22+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -191,7 +224,7 @@ async function main() {
     },
     {
       name: 'Industry 4.0 & Smart Factory India — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Industry+4.0%22+OR+%22smart+factory%22+OR+%22digital+twin%22+manufacturing+India&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=%22Industry+4.0%22+OR+%22smart+factory%22+OR+%22digital+twin%22+manufacturing+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -203,7 +236,7 @@ async function main() {
     },
     {
       name: 'WEF Lighthouse & Factory Automation — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Global+Lighthouse+Network%22+OR+%22smart+manufacturing%22+robotics+plant&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=%22Global+Lighthouse+Network%22+OR+%22smart+manufacturing%22+robotics+plant+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'RESEARCH',
       crawlFrequency: 'DAILY',
@@ -215,7 +248,7 @@ async function main() {
     },
     {
       name: 'Industrial IoT & Predictive Maintenance — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Industrial+IoT%22+OR+%22IIoT%22+OR+%22predictive+maintenance%22+manufacturing+plant&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=%22Industrial+IoT%22+OR+%22IIoT%22+OR+%22predictive+maintenance%22+manufacturing+plant+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -227,7 +260,7 @@ async function main() {
     },
     {
       name: 'Plant OEE, PLC & SCADA Telemetry — GNews',
-      url: 'https://news.google.com/rss/search?q=%22OEE%22+OR+%22SCADA%22+OR+%22edge+computing%22+manufacturing+factory&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=%22OEE%22+OR+%22SCADA%22+OR+%22edge+computing%22+manufacturing+factory+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -251,7 +284,7 @@ async function main() {
     },
     {
       name: 'Lean Manufacturing & Kaizen — GNews',
-      url: 'https://news.google.com/rss/search?q=%22lean+manufacturing%22+OR+%22kaizen%22+OR+%22value+stream+mapping%22+factory+productivity&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=%22lean+manufacturing%22+OR+%22kaizen%22+OR+%22value+stream+mapping%22+factory+productivity+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -263,7 +296,7 @@ async function main() {
     },
     {
       name: 'Six Sigma & Zero Defect Quality — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Six+Sigma%22+OR+%22DMAIC%22+OR+%22zero+defect%22+manufacturing+quality&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=%22Six+Sigma%22+OR+%22DMAIC%22+OR+%22zero+defect%22+manufacturing+quality+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -275,7 +308,7 @@ async function main() {
     },
     {
       name: 'Industrial Leadership & Skilling India — GNews',
-      url: 'https://news.google.com/rss/search?q=manufacturing+leadership+OR+%22shop+floor%22+supervisors+OR+industrial+upskilling+India&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=manufacturing+leadership+OR+%22shop+floor%22+supervisors+OR+industrial+upskilling+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'NEWS',
       crawlFrequency: 'DAILY',
@@ -287,7 +320,7 @@ async function main() {
     },
     {
       name: 'Consulting Operations Insights — GNews',
-      url: 'https://news.google.com/rss/search?q=(McKinsey+OR+BCG+OR+Bain+OR+Deloitte)+manufacturing+operations+India&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=(McKinsey+OR+BCG+OR+Bain+OR+Deloitte)+manufacturing+operations+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
       type: 'RSS',
       category: 'RESEARCH',
       crawlFrequency: 'DAILY',
@@ -300,11 +333,17 @@ async function main() {
   ];
 
   for (const src of initialSources) {
-    await prisma.source.upsert({
-      where: { url: src.url },
-      update: { tags: src.tags },
-      create: src as any,
+    const existing = await prisma.source.findFirst({
+      where: { OR: [{ url: src.url }, { name: src.name }] },
     });
+    if (existing) {
+      await prisma.source.update({
+        where: { id: existing.id },
+        data: { url: src.url, tags: src.tags },
+      });
+    } else {
+      await prisma.source.create({ data: src as any });
+    }
   }
   console.log('Initial Ignova sources seeded.');
 

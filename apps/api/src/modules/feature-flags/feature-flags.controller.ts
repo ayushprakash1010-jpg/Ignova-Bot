@@ -20,7 +20,15 @@ export class FeatureFlagsController {
   @Put('thresholds')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async updateThresholds(
-    @Body() body: { analysisThreshold?: number; hunterThreshold?: number },
+    @Body()
+    body: {
+      analysisThreshold?: number;
+      hunterThreshold?: number;
+      maxDailyArticleDrafts?: number;
+      maxDailyPillarDrafts?: number;
+      maxDailyClusterDrafts?: number;
+      tier1OverrideScore?: number;
+    },
     @CurrentUser() user: any,
   ) {
     await this.featureFlagsService.setThresholds(body, user.id);

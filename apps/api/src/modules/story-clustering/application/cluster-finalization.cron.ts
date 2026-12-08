@@ -42,10 +42,18 @@ export class ClusterFinalizationCron {
   async finalizeClusters(): Promise<{ finalized: number }> {
     this.logger.log('Running cluster finalization job...');
 
-    const windowSetting = await this.prisma.systemSetting.findUnique({
-      where: { key: 'config.cluster_window_hours' },
-    });
+    const [windowSetting, minArticlesSetting] = await Promise.all([
+      this.prisma.systemSetting.findUnique({
+        where: { key: 'config.cluster_window_hours' },
+      }),
+      this.prisma.systemSetting.findUnique({
+        where: { key: 'config.min_cluster_articles' },
+      }),
+    ]);
     const windowHours = windowSetting ? parseInt(windowSetting.value, 10) : 24;
+    const minClusterArticles = minArticlesSetting
+      ? parseInt(minArticlesSetting.value, 10)
+      : 3;
 
     const formingClusters =
       await this.repository.findFormingClustersReadyToFinalize(windowHours);
@@ -53,7 +61,15 @@ export class ClusterFinalizationCron {
     let finalized = 0;
     for (const cluster of formingClusters) {
       try {
-        if (cluster.articles.length < 2) {
+        const relevantArticles = cluster.articles.filter(
+          (a: any) =>
+            a.status !== 'SKIPPED' && a.status !== 'SEMANTIC_DUPLICATE',
+        );
+        const maxImpact = relevantArticles.reduce(
+          (max: number, a: any) => Math.max(max, a.analysis?.impactScore ?? 0),
+          0,
+        );
+        if (relevantArticles.length < minClusterArticles || maxImpact < 7.8) {
           await this.prisma.storyCluster.update({
             where: { id: cluster.id },
             data: { status: 'PROCESSED' },
@@ -61,7 +77,7 @@ export class ClusterFinalizationCron {
           continue;
         }
 
-        const summaries = cluster.articles
+        const summaries = relevantArticles
           .map(
             (a: any, i: number) =>
               `Article ${i + 1} (${a.title}): ${a.analysis?.summary || ''}`,

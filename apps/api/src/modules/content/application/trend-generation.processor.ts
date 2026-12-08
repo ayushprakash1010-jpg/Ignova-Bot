@@ -4,6 +4,7 @@ import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { DomainEvents } from '@ignova/shared-types';
 import { DraftWriterService, dominantTopic } from './draft-writer.service';
+import { startOfIstDay } from './content-generation.processor';
 
 @Injectable()
 export class TrendGenerationProcessor {
@@ -38,10 +39,39 @@ export class TrendGenerationProcessor {
 
       if (!trend) return;
 
-      const autoGenSetting = await this.prisma.systemSetting.findUnique({
-        where: { key: 'feature.auto_generation' },
-      });
+      // Auto-drafting from raw entity/location trends produces noisy drafts
+      // ("delhi", "india", "MANUFACTURING_IN_INDIA"). Keep Macro Trends in UI
+      // while gating auto-drafting behind feature.trend_auto_generation.
+      const [autoGenSetting, trendGenSetting] = await Promise.all([
+        this.prisma.systemSetting.findUnique({
+          where: { key: 'feature.auto_generation' },
+        }),
+        this.prisma.systemSetting.findUnique({
+          where: { key: 'feature.trend_auto_generation' },
+        }),
+      ]);
       if (autoGenSetting && autoGenSetting.value === 'false') return;
+      if (!trendGenSetting || trendGenSetting.value !== 'true') {
+        this.logger.log(
+          `Trend auto-drafting disabled; keeping trend "${trend.name}" in Macro Trends view only.`,
+        );
+        return;
+      }
+      if (trend.type !== 'TECHNOLOGY') {
+        this.logger.log(
+          `Skipping auto-draft for ${trend.type} trend "${trend.name}" (only TECHNOLOGY trends auto-draft).`,
+        );
+        return;
+      }
+
+      const todaysTrendDrafts = await this.prisma.contentDraft.count({
+        where: {
+          sourceType: 'TREND',
+          createdAt: { gte: startOfIstDay() },
+          status: { notIn: ['REJECTED', 'ARCHIVED'] },
+        },
+      });
+      if (todaysTrendDrafts >= 1) return;
 
       const articles = trend.trendArticles.map((ta) => ta.article);
       const publishers = [

@@ -21,6 +21,17 @@ const analysisSchema = z.object({
   sentiment: z
     .enum(['POSITIVE', 'NEGATIVE', 'NEUTRAL'])
     .describe('Overall sentiment'),
+  isRelevantToIgnova: z
+    .boolean()
+    .describe(
+      'True ONLY if genuinely about manufacturing plants, industrial operations, factory capex, supply-chain localization, Industry 4.0, IIoT/SCADA/OEE, Lean, Six Sigma, or shop-floor/manufacturing leadership. False for banking/RBI rates, MBA/college admissions, consumer retail/FMCG marketing, airlines, Big Tech software layoffs, vet/pet clinics, or non-industrial business news.',
+    ),
+  offTopicReason: z
+    .string()
+    .optional()
+    .describe(
+      'Brief reason if isRelevantToIgnova is false; leave empty if true',
+    ),
   eventCategory: z
     .enum([
       'MANUFACTURING_IN_INDIA',
@@ -147,6 +158,11 @@ export class AnalysisProcessor extends WorkerHost {
           }),
       );
 
+      const isRelevant = analysisResult.isRelevantToIgnova !== false;
+      const storedImpactScore = isRelevant
+        ? analysisResult.impactScore
+        : Math.min(analysisResult.impactScore, 3.5);
+
       await this.prisma.articleAnalysis.upsert({
         where: { articleId: article.id },
         update: {
@@ -155,7 +171,7 @@ export class AnalysisProcessor extends WorkerHost {
           eventCategory: analysisResult.eventCategory,
           entities: analysisResult.entities as any,
           infographicJson: (analysisResult.infographic as any) ?? undefined,
-          impactScore: analysisResult.impactScore,
+          impactScore: storedImpactScore,
           promptKey: 'article-analysis',
           promptVersion: promptVersion.version,
           reanalysisCount: { increment: 1 },
@@ -167,11 +183,22 @@ export class AnalysisProcessor extends WorkerHost {
           eventCategory: analysisResult.eventCategory,
           entities: analysisResult.entities as any,
           infographicJson: (analysisResult.infographic as any) ?? undefined,
-          impactScore: analysisResult.impactScore,
+          impactScore: storedImpactScore,
           promptKey: 'article-analysis',
           promptVersion: promptVersion.version,
         },
       });
+
+      if (!isRelevant) {
+        await this.prisma.article.update({
+          where: { id: article.id },
+          data: { status: 'SKIPPED', topic: null },
+        });
+        this.logger.log(
+          `Article ${article.id} marked off-topic (${analysisResult.offTopicReason || 'not aligned with Ignova pillars'}); skipped before embedding.`,
+        );
+        return;
+      }
 
       const updateData: any = { status: 'ANALYZED' };
       if (

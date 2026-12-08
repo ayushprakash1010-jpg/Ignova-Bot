@@ -67,66 +67,96 @@ export class FeatureFlagsService {
   async getThresholds(): Promise<{
     analysisThreshold: number;
     hunterThreshold: number;
+    maxDailyArticleDrafts: number;
+    maxDailyPillarDrafts: number;
+    maxDailyClusterDrafts: number;
+    tier1OverrideScore: number;
   }> {
-    const [analysisSetting, hunterSetting] = await Promise.all([
-      this.prisma.systemSetting.findUnique({
-        where: { key: 'config.analysis_threshold' },
-      }),
-      this.prisma.systemSetting.findUnique({
-        where: { key: 'config.hunter_threshold' },
-      }),
-    ]);
+    const keys = [
+      'config.analysis_threshold',
+      'config.hunter_threshold',
+      'config.max_daily_article_drafts',
+      'config.max_daily_pillar_drafts',
+      'config.max_daily_cluster_drafts',
+      'config.tier1_override_score',
+    ];
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { key: { in: keys } },
+    });
+    const byKey = new Map(rows.map((r) => [r.key, parseFloat(r.value)]));
+    const num = (key: string, fallback: number) => {
+      const val = byKey.get(key);
+      return val !== undefined && !Number.isNaN(val) ? val : fallback;
+    };
 
     return {
-      analysisThreshold: analysisSetting
-        ? parseFloat(analysisSetting.value)
-        : 7.5,
-      hunterThreshold: hunterSetting ? parseFloat(hunterSetting.value) : 6.8,
+      analysisThreshold: num('config.analysis_threshold', 8.2),
+      hunterThreshold: num('config.hunter_threshold', 7.8),
+      maxDailyArticleDrafts: num('config.max_daily_article_drafts', 8),
+      maxDailyPillarDrafts: num('config.max_daily_pillar_drafts', 3),
+      maxDailyClusterDrafts: num('config.max_daily_cluster_drafts', 2),
+      tier1OverrideScore: num('config.tier1_override_score', 9.0),
     };
   }
 
   async setThresholds(
-    thresholds: { analysisThreshold?: number; hunterThreshold?: number },
+    thresholds: {
+      analysisThreshold?: number;
+      hunterThreshold?: number;
+      maxDailyArticleDrafts?: number;
+      maxDailyPillarDrafts?: number;
+      maxDailyClusterDrafts?: number;
+      tier1OverrideScore?: number;
+    },
     userId?: string,
   ): Promise<void> {
-    if (thresholds.analysisThreshold !== undefined) {
-      await this.prisma.systemSetting.upsert({
-        where: { key: 'config.analysis_threshold' },
-        update: {
-          value: thresholds.analysisThreshold.toString(),
-          updatedBy: userId,
-        },
-        create: {
-          key: 'config.analysis_threshold',
-          value: thresholds.analysisThreshold.toString(),
-          description: 'Min businessImpact to trigger generation',
-          updatedBy: userId,
-        },
-      });
-      this.settingsCache.invalidate('config.analysis_threshold');
-      this.logger.log(
-        `Analysis threshold updated to ${thresholds.analysisThreshold}`,
-      );
-    }
+    const entries: Array<[number | undefined, string, string]> = [
+      [
+        thresholds.analysisThreshold,
+        'config.analysis_threshold',
+        'Min businessImpact to trigger generation',
+      ],
+      [
+        thresholds.hunterThreshold,
+        'config.hunter_threshold',
+        'Min businessImpact for AI Hunter to trigger generation',
+      ],
+      [
+        thresholds.maxDailyArticleDrafts,
+        'config.max_daily_article_drafts',
+        'Max active article drafts kept per IST day',
+      ],
+      [
+        thresholds.maxDailyPillarDrafts,
+        'config.max_daily_pillar_drafts',
+        'Max active article drafts per pillar per IST day',
+      ],
+      [
+        thresholds.maxDailyClusterDrafts,
+        'config.max_daily_cluster_drafts',
+        'Max cluster drafts generated per IST day',
+      ],
+      [
+        thresholds.tier1OverrideScore,
+        'config.tier1_override_score',
+        'Score threshold allowed to bypass daily cap via Tier-1 overflow',
+      ],
+    ];
 
-    if (thresholds.hunterThreshold !== undefined) {
+    for (const [value, key, description] of entries) {
+      if (value === undefined) continue;
       await this.prisma.systemSetting.upsert({
-        where: { key: 'config.hunter_threshold' },
-        update: {
-          value: thresholds.hunterThreshold.toString(),
-          updatedBy: userId,
-        },
+        where: { key },
+        update: { value: value.toString(), updatedBy: userId },
         create: {
-          key: 'config.hunter_threshold',
-          value: thresholds.hunterThreshold.toString(),
-          description: 'Min businessImpact for AI Hunter to trigger generation',
+          key,
+          value: value.toString(),
+          description,
           updatedBy: userId,
         },
       });
-      this.settingsCache.invalidate('config.hunter_threshold');
-      this.logger.log(
-        `Hunter threshold updated to ${thresholds.hunterThreshold}`,
-      );
+      this.settingsCache.invalidate(key);
+      this.logger.log(`Setting ${key} updated to ${value}`);
     }
   }
 }

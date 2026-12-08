@@ -105,4 +105,43 @@ describe('DiscoveryWorker', () => {
       }),
     );
   });
+
+  it('skips stale archive articles (>21 days old) and video/gallery stubs before extracting', async () => {
+    const oldDate = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    sourceRepository.findById.mockResolvedValue({
+      id: 's1',
+      status: 'ACTIVE',
+      type: 'RSS',
+      name: 'ET',
+      url: 'http://test.com/rss',
+    });
+    mockAdapter.fetch.mockResolvedValue([
+      {
+        title: 'Old 2023 PLI story',
+        url: 'http://test.com/old-2023',
+        publishedAt: oldDate,
+      },
+      {
+        title: 'Video clip',
+        url: 'https://economictimes.indiatimes.com/industry/videoshow/12345.cms',
+        publishedAt: new Date(),
+      },
+      {
+        title: 'Fresh plant story',
+        url: 'http://test.com/fresh',
+        publishedAt: new Date(),
+      },
+    ]);
+    deduplicationEngine.isDuplicate.mockResolvedValue(false);
+    deduplicationEngine.isSyntacticDuplicate.mockResolvedValue(false);
+
+    await worker.process({ data: { sourceId: 's1' } } as any);
+
+    expect(sourceRepository.recordCrawlHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        articlesFound: 3,
+        articlesNew: 1,
+      }),
+    );
+  });
 });

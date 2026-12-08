@@ -146,12 +146,12 @@ export class AiNewsHunterCron {
 
   // News Hunter daily quotas balance news/case studies (~10/day max) with PlaybookGeneratorCron
   private readonly topicQuota: Record<IgnovaTopicKey, number> = {
-    MANUFACTURING_IN_INDIA: 3,
-    INDUSTRY_4_0: 3,
+    MANUFACTURING_IN_INDIA: 2,
+    INDUSTRY_4_0: 2,
     IOT_IMPLEMENTATION: 2,
-    LEAN_MANUFACTURING: 1,
-    SIX_SIGMA: 1,
-    BUILDING_LEADERS: 1,
+    LEAN_MANUFACTURING: 2,
+    SIX_SIGMA: 2,
+    BUILDING_LEADERS: 2,
   };
 
   private topicCount: Record<string, number> = {};
@@ -231,6 +231,13 @@ export class AiNewsHunterCron {
 
         for (const item of feed.items) {
           if (!item.title || !item.link) continue;
+          const pubDate = item.pubDate ? parsePublishedAt(item.pubDate) : null;
+          if (
+            pubDate &&
+            Date.now() - pubDate.getTime() > 14 * 24 * 60 * 60 * 1000
+          ) {
+            continue;
+          }
           if (existingUrls.has(item.link)) continue;
 
           const hash = this.deduplicationEngine.generateHash(
@@ -280,7 +287,7 @@ ${JSON.stringify(
 SELECTION CRITERIA:
 - MUST HAVE concrete operational, factory, capex, IIoT, Industry 4.0, Lean, Six Sigma, or industrial leadership substance.
 - Prefer named companies, Indian manufacturing corridors, plant metrics, real deployments, or credible case studies (e.g., Tata, Mahindra, Bosch, Maruti, L&T, Bharat Forge, Siemens, ABB, Foxconn, Dixon, or MSME/OEM plants).
-- HARD DISCARD: generic course ads ("enroll in Six Sigma certificate"), SEO listicles with zero real-world grounding, generic consumer gadgets, stock tips, or politics unrelated to manufacturing operations.
+- HARD DISCARD: generic course/MBA admission ads ("enroll in Six Sigma certificate", "Executive MBA applications"), "Top 10 platforms/tools" vendor SEO listicles with zero real plant case study, banking/RBI rate stories, consumer FMCG brand marketing, airline financial losses, Big Tech software layoffs, or politics unrelated to manufacturing operations.
 
 Select up to 2 highest-signal articles (or 0-1 if quality is weak — NEVER force off-topic picks).
 Classify each selected article into the single best topic from:

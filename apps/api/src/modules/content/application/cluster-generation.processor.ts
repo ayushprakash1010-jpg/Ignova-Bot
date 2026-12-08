@@ -4,6 +4,7 @@ import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { DomainEvents } from '@ignova/shared-types';
 import { DraftWriterService, dominantTopic } from './draft-writer.service';
+import { startOfIstDay } from './content-generation.processor';
 
 @Injectable()
 export class ClusterGenerationProcessor {
@@ -30,20 +31,49 @@ export class ClusterGenerationProcessor {
 
       if (!cluster || !cluster.synthesisText) return;
 
-      const autoGenSetting = await this.prisma.systemSetting.findUnique({
-        where: { key: 'feature.auto_generation' },
-      });
+      const [autoGenSetting, maxClusterSetting] = await Promise.all([
+        this.prisma.systemSetting.findUnique({
+          where: { key: 'feature.auto_generation' },
+        }),
+        this.prisma.systemSetting.findUnique({
+          where: { key: 'config.max_daily_cluster_drafts' },
+        }),
+      ]);
       if (autoGenSetting && autoGenSetting.value === 'false') return;
+
+      const maxDailyClusters = maxClusterSetting
+        ? parseInt(maxClusterSetting.value, 10)
+        : 2;
+      if (maxDailyClusters > 0) {
+        const todaysClusterCount = await this.prisma.contentDraft.count({
+          where: {
+            sourceType: 'CLUSTER',
+            createdAt: { gte: startOfIstDay() },
+            status: { notIn: ['REJECTED', 'ARCHIVED'] },
+          },
+        });
+        if (todaysClusterCount >= maxDailyClusters) {
+          this.logger.log(
+            `Daily cluster draft cap (${maxDailyClusters}) reached; skipping cluster ${cluster.id}.`,
+          );
+          return;
+        }
+      }
+
+      const relevantArticles = cluster.articles.filter(
+        (a) => a.status !== 'SKIPPED' && a.status !== 'SEMANTIC_DUPLICATE',
+      );
+      if (relevantArticles.length < 2) return;
 
       const publishers = [
         ...new Set(
-          cluster.articles
+          relevantArticles
             .map((a) => a.source?.name)
             .filter((name): name is string => !!name),
         ),
       ].slice(0, 3);
 
-      const articleNotes = cluster.articles
+      const articleNotes = relevantArticles
         .slice(0, 6)
         .map(
           (a, i) =>
@@ -52,7 +82,7 @@ export class ClusterGenerationProcessor {
         .join('\n\n');
 
       const written = await this.draftWriter.write({
-        topicKey: dominantTopic(cluster.articles.map((a) => a.topic)),
+        topicKey: dominantTopic(relevantArticles.map((a) => a.topic)),
         sourceKind: 'cluster',
         runType: 'cluster-generation',
         contextId: cluster.id,

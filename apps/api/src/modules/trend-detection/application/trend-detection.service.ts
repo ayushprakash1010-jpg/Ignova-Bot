@@ -3,6 +3,38 @@ import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DomainEvents } from '@ignova/shared-types';
 
+/** Broad geographies/generic tokens that produce noisy non-trends ("delhi", "india", "ai"). */
+const IGNORED_TREND_TERMS = new Set([
+  'india',
+  'us',
+  'usa',
+  'u.s.',
+  'uk',
+  'china',
+  'global',
+  'world',
+  'asia',
+  'europe',
+  'west asia',
+  'middle east',
+  'delhi',
+  'new delhi',
+  'mumbai',
+  'bengaluru',
+  'bangalore',
+  'chennai',
+  'pune',
+  'hyderabad',
+  'kolkata',
+  'gujarat',
+  'maharashtra',
+  'tamil nadu',
+  'karnataka',
+  'telangana',
+  'uttar pradesh',
+  'ai',
+]);
+
 @Injectable()
 export class TrendDetectionService {
   private readonly logger = new Logger(TrendDetectionService.name);
@@ -33,7 +65,8 @@ export class TrendDetectionService {
     const articles = await this.prisma.article.findMany({
       where: {
         publishedAt: { gte: dateLimit },
-        analysis: { isNot: null },
+        status: { notIn: ['SKIPPED', 'SEMANTIC_DUPLICATE'] },
+        analysis: { is: { impactScore: { gte: 7.0 } } },
       },
       include: {
         analysis: true,
@@ -89,7 +122,9 @@ export class TrendDetectionService {
       if (entities?.technologies && Array.isArray(entities.technologies)) {
         // Use Set to deduplicate multiple synonyms from the same article
         const uniqueTechs = new Set(
-          entities.technologies.map((t: string) => this.normalizeEntity(t)),
+          entities.technologies
+            .map((t: string) => this.normalizeEntity(t))
+            .filter((t: string) => t.length > 2 && !IGNORED_TREND_TERMS.has(t)),
         );
         uniqueTechs.forEach((tech: string) => {
           if (!techMap.has(tech)) techMap.set(tech, { score: 0, articles: [] });
@@ -101,9 +136,11 @@ export class TrendDetectionService {
 
       // Location
       if (entities?.locations && Array.isArray(entities.locations)) {
-        // Use Set to deduplicate multiple synonyms from the same article
+        // Ignore broad country/city names that flood macro trends cleanly
         const uniqueLocs = new Set(
-          entities.locations.map((l: string) => this.normalizeEntity(l)),
+          entities.locations
+            .map((l: string) => this.normalizeEntity(l))
+            .filter((l: string) => l.length > 2 && !IGNORED_TREND_TERMS.has(l)),
         );
         uniqueLocs.forEach((loc: string) => {
           if (!locMap.has(loc)) locMap.set(loc, { score: 0, articles: [] });
@@ -120,7 +157,7 @@ export class TrendDetectionService {
     });
     const threshold = thresholdSetting
       ? parseFloat(thresholdSetting.value)
-      : 500;
+      : 600;
 
     await this.processMap(techMap, 'TECHNOLOGY', threshold);
     await this.processMap(locMap, 'LOCATION', threshold);

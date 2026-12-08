@@ -26,7 +26,7 @@ export class OriginalContentCron {
     private readonly configService: ConfigService,
   ) {}
 
-  @Cron('0 9 * * 1,3,5', { timeZone: 'Asia/Kolkata' })
+  @Cron('0 9 * * *', { timeZone: 'Asia/Kolkata' })
   async scheduledPlaybooks() {
     if (this.configService.get<string>('USE_EXTERNAL_CRON') === 'true') return;
     await this.generateOriginalThoughtLeadership();
