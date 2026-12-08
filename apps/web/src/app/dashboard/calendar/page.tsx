@@ -57,19 +57,23 @@ const STATUS_STYLES: Record<PostStatus, { label: string; className: string }> =
   {
     QUEUED: {
       label: "Queued",
-      className: "bg-blue-500/15 text-blue-300 border-blue-500/30",
+      className:
+        "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
     },
     PUBLISHED: {
       label: "Published",
-      className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+      className:
+        "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
     },
     FAILED: {
       label: "Failed",
-      className: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+      className:
+        "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30",
     },
     CANCELED: {
       label: "Canceled",
-      className: "bg-zinc-500/15 text-zinc-300 border-zinc-500/30",
+      className:
+        "bg-slate-100 text-slate-600 border-slate-200 dark:bg-zinc-500/15 dark:text-zinc-300 dark:border-zinc-500/30",
     },
   };
 
@@ -245,8 +249,8 @@ export default function CalendarPage() {
       aria-pressed={statusFilter === value}
       className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
         statusFilter === value
-          ? `${activeClass} text-white shadow-sm`
-          : "text-zinc-400 hover:text-zinc-200"
+          ? `${activeClass} shadow-xs`
+          : "text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200"
       }`}
     >
       {label} ({count})
@@ -257,7 +261,7 @@ export default function CalendarPage() {
     <div className="flex-1 space-y-4 p-4 pt-6 md:p-8">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">
+          <h2 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             Content Calendar
           </h2>
           <p className="text-muted-foreground mt-1">
@@ -267,27 +271,42 @@ export default function CalendarPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1 bg-zinc-900 p-1 rounded-lg border border-zinc-800">
-            {filterButton("ALL", "All", posts.length, "bg-zinc-800")}
-            {filterButton("QUEUED", "Queued", counts.QUEUED, "bg-blue-600")}
+          <div className="flex flex-wrap items-center gap-1 bg-slate-100 border border-slate-200 dark:bg-zinc-900 p-1 rounded-lg dark:border-zinc-800">
+            {filterButton(
+              "ALL",
+              "All",
+              posts.length,
+              "bg-white text-slate-900 border border-slate-200 dark:bg-zinc-800 dark:text-white dark:border-transparent",
+            )}
+            {filterButton(
+              "QUEUED",
+              "Queued",
+              counts.QUEUED,
+              "bg-blue-600 text-white",
+            )}
             {filterButton(
               "PUBLISHED",
               "Published",
               counts.PUBLISHED,
-              "bg-emerald-600",
+              "bg-emerald-600 text-white",
             )}
             {(counts.FAILED > 0 || statusFilter === "FAILED") &&
-              filterButton("FAILED", "Failed", counts.FAILED, "bg-rose-600")}
+              filterButton(
+                "FAILED",
+                "Failed",
+                counts.FAILED,
+                "bg-rose-600 text-white",
+              )}
           </div>
 
           <Button
             variant="outline"
             size="sm"
             onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
-            className="gap-1.5 text-xs border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 hover:text-white cursor-pointer h-8"
+            className="gap-1.5 text-xs cursor-pointer h-8"
             title="Toggle chronological sorting"
           >
-            <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
+            <ArrowUpDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
             {sortOrder === "desc" ? "Latest First" : "Earliest First"}
           </Button>
         </div>
@@ -296,7 +315,7 @@ export default function CalendarPage() {
       {counts.FAILED > 0 && statusFilter !== "FAILED" && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-100"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 p-3 text-sm dark:text-rose-100"
         >
           <span className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -309,7 +328,7 @@ export default function CalendarPage() {
             size="sm"
             variant="outline"
             onClick={() => setStatusFilter("FAILED")}
-            className="h-7 text-xs border-rose-500/40 bg-transparent text-rose-200 hover:bg-rose-500/20"
+            className="h-7 text-xs border-rose-300 bg-white text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-transparent dark:text-rose-200 dark:hover:bg-rose-500/20"
           >
             Show failed posts
           </Button>
@@ -321,15 +340,15 @@ export default function CalendarPage() {
           <Loader2 className="w-4 h-4 animate-spin" /> Loading calendar...
         </div>
       ) : loadError ? (
-        <div className="py-8 border-2 border-dashed border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center gap-3">
-          <AlertTriangle className="h-8 w-8 text-rose-400" />
+        <div className="py-8 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center gap-3">
+          <AlertTriangle className="h-8 w-8 text-rose-600 dark:text-rose-400" />
           <p className="text-muted-foreground">{loadError}</p>
           <Button size="sm" variant="outline" onClick={() => void load()}>
             Try again
           </Button>
         </div>
       ) : posts.length === 0 ? (
-        <div className="text-muted-foreground py-8 border-2 border-dashed border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center">
+        <div className="text-muted-foreground py-8 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center">
           <CalendarIcon className="h-10 w-10 mb-4 text-muted-foreground/50" />
           <p>No posts scheduled yet.</p>
           <p className="text-sm">
@@ -341,14 +360,14 @@ export default function CalendarPage() {
           </p>
         </div>
       ) : days.length === 0 ? (
-        <div className="text-muted-foreground py-8 border-2 border-dashed border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center">
+        <div className="text-muted-foreground py-8 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center">
           <CalendarIcon className="h-10 w-10 mb-4 text-muted-foreground/50" />
           <p>No {statusFilter.toLowerCase()} posts in the calendar.</p>
           <Button
             variant="link"
             size="sm"
             onClick={() => setStatusFilter("ALL")}
-            className="text-xs text-blue-400 mt-2 cursor-pointer"
+            className="text-xs text-blue-600 dark:text-blue-400 mt-2 cursor-pointer"
           >
             Show All Posts
           </Button>
@@ -359,12 +378,12 @@ export default function CalendarPage() {
             const dayPosts = [...(byDay.get(day) ?? [])].sort(byTime);
             return (
               <div key={day}>
-                <h3 className="text-xl font-semibold mb-4 border-b border-zinc-800 pb-2 flex items-center justify-between gap-2">
+                <h3 className="text-xl font-semibold mb-4 border-b border-slate-200 dark:border-zinc-800 pb-2 flex items-center justify-between gap-2 text-slate-900 dark:text-white">
                   <span className="flex items-center">
                     <CalendarIcon className="w-5 h-5 mr-2 text-muted-foreground" />
                     {formatDay(day)}
                   </span>
-                  <span className="text-xs font-normal text-zinc-500">
+                  <span className="text-xs font-normal text-slate-500 dark:text-zinc-500">
                     {dayPosts.length} {dayPosts.length === 1 ? "post" : "posts"}
                   </span>
                 </h3>
@@ -384,8 +403,8 @@ export default function CalendarPage() {
                         key={post.id}
                         className={
                           post.status === "FAILED"
-                            ? "border-rose-500/50"
-                            : undefined
+                            ? "border-rose-300 dark:border-rose-500/50"
+                            : "shadow-xs dark:shadow-none"
                         }
                       >
                         <CardHeader className="pb-3">
@@ -399,7 +418,7 @@ export default function CalendarPage() {
                             <div className="flex items-center gap-1">
                               <Badge
                                 variant="outline"
-                                className="gap-1 border-zinc-700 text-zinc-300"
+                                className="gap-1 border-slate-200 text-slate-600 dark:border-zinc-700 dark:text-zinc-300"
                               >
                                 {ChannelIcon && (
                                   <ChannelIcon className="w-3 h-3" />
@@ -450,13 +469,13 @@ export default function CalendarPage() {
                           </div>
 
                           {post.status === "FAILED" && (
-                            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-100 space-y-2">
+                            <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 p-3 text-xs dark:text-rose-100 space-y-2">
                               <p className="flex items-center gap-1.5 font-semibold">
                                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                                 Publishing failed
                               </p>
                               {post.errorMessage && (
-                                <p className="break-words text-rose-200/90">
+                                <p className="break-words text-rose-700 dark:text-rose-200/90">
                                   {post.errorMessage}
                                 </p>
                               )}
@@ -477,10 +496,10 @@ export default function CalendarPage() {
                           )}
 
                           {editable && reschedulingId === post.id && (
-                            <div className="space-y-2.5 p-3.5 bg-zinc-900 rounded-lg border border-zinc-700">
+                            <div className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 dark:bg-zinc-900 rounded-lg dark:border-zinc-700">
                               <label
                                 htmlFor={`reschedule-${post.id}`}
-                                className="block text-xs font-semibold text-zinc-200"
+                                className="block text-xs font-semibold text-slate-800 dark:text-zinc-200"
                               >
                                 New date &amp; time (your local time)
                               </label>
@@ -493,12 +512,12 @@ export default function CalendarPage() {
                                   setRescheduleError(null);
                                 }}
                                 aria-invalid={!!rescheduleError}
-                                className="w-full text-sm rounded-md border border-zinc-700 bg-zinc-950 text-white px-3 py-2 [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full text-sm rounded-md border border-slate-300 bg-white text-slate-900 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-blue-500"
                               />
                               {rescheduleError && (
                                 <p
                                   role="alert"
-                                  className="text-xs text-rose-300"
+                                  className="text-xs text-rose-600 dark:text-rose-300"
                                 >
                                   {rescheduleError}
                                 </p>
@@ -520,7 +539,7 @@ export default function CalendarPage() {
                                   variant="outline"
                                   onClick={() => setReschedulingId(null)}
                                   disabled={busy}
-                                  className="flex-1 gap-1 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                                  className="flex-1 gap-1"
                                 >
                                   <X className="w-3.5 h-3.5" /> Close
                                 </Button>
@@ -530,7 +549,7 @@ export default function CalendarPage() {
 
                           {post.scheduleRationale &&
                             post.scheduleRationale !== MANUAL_RATIONALE && (
-                              <div className="bg-blue-500/10 border border-blue-500/30 p-3 rounded-lg text-xs text-blue-100 leading-relaxed">
+                              <div className="bg-blue-50 border border-blue-200 text-blue-900 dark:bg-blue-500/10 dark:border-blue-500/30 p-3 rounded-lg text-xs dark:text-blue-100 leading-relaxed">
                                 <span className="font-bold block mb-1">
                                   Why this time
                                 </span>
@@ -545,7 +564,7 @@ export default function CalendarPage() {
                                   href={post.publishedUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center text-blue-400 hover:underline"
+                                  className="flex items-center text-blue-600 dark:text-blue-400 hover:underline font-medium"
                                 >
                                   <ExternalLink className="w-4 h-4 mr-1.5" />
                                   View on LinkedIn
@@ -553,7 +572,7 @@ export default function CalendarPage() {
                               )}
                             <Link
                               href={`/dashboard/content/${post.draftId}`}
-                              className="flex items-center text-blue-400 hover:underline"
+                              className="flex items-center text-blue-600 dark:text-blue-400 hover:underline font-medium"
                             >
                               <FileText className="w-4 h-4 mr-1.5" />
                               {editable ? "Edit draft" : "Open draft"}

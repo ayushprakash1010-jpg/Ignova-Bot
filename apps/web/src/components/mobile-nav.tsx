@@ -23,16 +23,16 @@ export function MobileNav({ account }: { account: ReactNode }) {
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger
         aria-label="Open navigation"
-        className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-md text-gray-300 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+        className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-gray-300 dark:hover:bg-slate-800 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
       >
         <MenuIcon className="h-5 w-5" />
       </SheetTrigger>
       <SheetContent
         side="left"
-        className="gap-0 border-slate-800 bg-[#0c1b33] p-0 text-white data-[side=left]:w-72"
+        className="gap-0 border-slate-200 bg-white p-0 text-slate-900 dark:border-slate-800 dark:bg-[#0c1b33] dark:text-white data-[side=left]:w-72"
       >
         <SheetTitle className="sr-only">Navigation</SheetTitle>
-        <div className="h-16 flex items-center px-5 border-b border-slate-800">
+        <div className="h-16 flex items-center px-5 border-b border-slate-200 dark:border-slate-800">
           <BrandMark />
         </div>
         <div className="flex-1 overflow-y-auto">

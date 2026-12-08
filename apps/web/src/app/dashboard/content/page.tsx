@@ -67,7 +67,10 @@ function PostContentPreview({
     <span>
       {parts.map((part, i) =>
         part.startsWith("#") ? (
-          <span key={i} className="text-[#38bdf8] font-medium">
+          <span
+            key={i}
+            className="text-[#0a66c2] dark:text-[#38bdf8] font-medium"
+          >
             {part}
           </span>
         ) : (
@@ -222,10 +225,10 @@ export default function ContentQueuePage() {
     <div className="flex-1 space-y-5 p-8 pt-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             Content Review Queue
           </h1>
-          <p className="text-slate-400 mt-1">
+          <p className="text-slate-600 dark:text-slate-400 mt-1">
             Review, score, rewrite, and schedule IGNOVA CONSULTING LinkedIn
             posts.
           </p>
@@ -240,14 +243,14 @@ export default function ContentQueuePage() {
             >
               <Plus className="h-4 w-4" /> Custom Post Studio
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[540px] bg-[#0c1b33] border-slate-800 text-white">
+            <DialogContent className="sm:max-w-[540px] bg-white border-slate-200 text-slate-900 dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white">
               <form onSubmit={handleGenerateCustom} className="space-y-4">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-orange-400" />
+                    <Sparkles className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                     Generate Custom Ignova LinkedIn Post
                   </DialogTitle>
-                  <DialogDescription className="text-slate-400">
+                  <DialogDescription className="text-slate-600 dark:text-slate-400">
                     Paste a factory case study, URL, or Lean/Six
                     Sigma/Leadership idea to generate 3 scored LinkedIn
                     variants.
@@ -256,29 +259,29 @@ export default function ContentQueuePage() {
 
                 <div className="space-y-3">
                   <div>
-                    <Label className="text-xs text-slate-300">
+                    <Label className="text-xs text-slate-700 dark:text-slate-300">
                       Topic / Headline
                     </Label>
                     <Input
                       value={customTitle}
                       onChange={(e) => setCustomTitle(e.target.value)}
                       placeholder="e.g. Why 70% of IIoT Pilots Die After 1 Production Line"
-                      className="mt-1 bg-slate-900 border-slate-700 text-white"
+                      className="mt-1 bg-white border-slate-300 text-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-white"
                     />
                   </div>
 
                   <div>
-                    <Label className="text-xs text-slate-300">
+                    <Label className="text-xs text-slate-700 dark:text-slate-300">
                       Ignova Pillar
                     </Label>
                     <Select
                       value={customTopic}
                       onValueChange={(v) => setCustomTopic(v as IgnovaTopicKey)}
                     >
-                      <SelectTrigger className="mt-1 bg-slate-900 border-slate-700 text-white">
+                      <SelectTrigger className="mt-1 bg-white border-slate-300 text-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-white">
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent className="bg-[#0c1b33] border-slate-700 text-white">
+                      <SelectContent className="bg-white border-slate-200 text-slate-900 dark:bg-[#0c1b33] dark:border-slate-700 dark:text-white">
                         {IGNOVA_TOPIC_KEYS.map((key) => (
                           <SelectItem key={key} value={key}>
                             {IGNOVA_TOPICS[key].label}
@@ -289,19 +292,19 @@ export default function ContentQueuePage() {
                   </div>
 
                   <div>
-                    <Label className="text-xs text-slate-300">
+                    <Label className="text-xs text-slate-700 dark:text-slate-300">
                       Reference Article URL (Optional)
                     </Label>
                     <Input
                       value={customUrl}
                       onChange={(e) => setCustomUrl(e.target.value)}
                       placeholder="https://..."
-                      className="mt-1 bg-slate-900 border-slate-700 text-white"
+                      className="mt-1 bg-white border-slate-300 text-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-white"
                     />
                   </div>
 
                   <div>
-                    <Label className="text-xs text-slate-300">
+                    <Label className="text-xs text-slate-700 dark:text-slate-300">
                       Shop-Floor Context / Plant Numbers (Optional)
                     </Label>
                     <textarea
@@ -309,7 +312,7 @@ export default function ContentQueuePage() {
                       onChange={(e) => setCustomNotes(e.target.value)}
                       rows={4}
                       placeholder="Add metrics (OEE %, changeover minutes, scrap savings) or key consulting takeaways..."
-                      className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 p-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-500"
                     />
                   </div>
                 </div>
@@ -319,7 +322,6 @@ export default function ContentQueuePage() {
                     type="button"
                     variant="outline"
                     onClick={() => setIsCustomOpen(false)}
-                    className="border-slate-700 text-slate-300"
                   >
                     Cancel
                   </Button>
@@ -342,9 +344,9 @@ export default function ContentQueuePage() {
 
           {!loading && drafts.length > 0 && statusFilter === "DRAFT" && (
             <>
-              <div className="flex items-center gap-2 bg-orange-500/10 border border-orange-500/30 rounded-lg px-4 py-2">
-                <Clock className="h-4 w-4 text-orange-400" />
-                <span className="text-sm font-semibold text-orange-300">
+              <div className="flex items-center gap-2 bg-orange-50 border border-orange-200 dark:bg-orange-500/10 dark:border-orange-500/30 rounded-lg px-4 py-2">
+                <Clock className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                <span className="text-sm font-semibold text-orange-700 dark:text-orange-300">
                   {drafts.length} pending
                 </span>
               </div>
@@ -367,8 +369,8 @@ export default function ContentQueuePage() {
           onClick={() => setTopicFilter("ALL")}
           className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
             topicFilter === "ALL"
-              ? "bg-orange-600 text-white border-transparent"
-              : "bg-transparent text-slate-400 border-slate-700 hover:text-white"
+              ? "bg-orange-600 text-white border-transparent shadow-xs"
+              : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:text-white"
           }`}
         >
           All Pillars
@@ -379,8 +381,8 @@ export default function ContentQueuePage() {
             onClick={() => setTopicFilter(key)}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
               topicFilter === key
-                ? "bg-slate-800 text-orange-400 border-orange-500/40"
-                : "bg-transparent text-slate-400 border-slate-700 hover:text-white"
+                ? "bg-orange-50 text-orange-700 border-orange-300 dark:bg-slate-800 dark:text-orange-400 dark:border-orange-500/40"
+                : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:text-white"
             }`}
           >
             {IGNOVA_TOPICS[key].shortLabel}
@@ -393,7 +395,7 @@ export default function ContentQueuePage() {
         onValueChange={setStatusFilter}
         className="space-y-4"
       >
-        <TabsList className="bg-[#0c1b33] border border-slate-800">
+        <TabsList>
           <TabsTrigger value="DRAFT">Pending Review</TabsTrigger>
           <TabsTrigger value="APPROVED">Approved</TabsTrigger>
           <TabsTrigger value="SCHEDULED">Scheduled</TabsTrigger>
@@ -405,25 +407,28 @@ export default function ContentQueuePage() {
           {loading ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }).map((_, i) => (
-                <Card key={i} className="bg-[#0c1b33] border-slate-800">
+                <Card
+                  key={i}
+                  className="bg-white border-slate-200 dark:bg-[#0c1b33] dark:border-slate-800"
+                >
                   <CardHeader className="pb-2">
-                    <Skeleton className="h-4 w-3/4 bg-slate-800" />
-                    <Skeleton className="h-3 w-1/3 mt-1 bg-slate-800" />
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-3 w-1/3 mt-1" />
                   </CardHeader>
                   <CardContent>
-                    <Skeleton className="h-3 w-full mb-2 bg-slate-800" />
-                    <Skeleton className="h-3 w-2/3 bg-slate-800" />
+                    <Skeleton className="h-3 w-full mb-2" />
+                    <Skeleton className="h-3 w-2/3" />
                   </CardContent>
                   <CardFooter>
-                    <Skeleton className="h-9 w-full bg-slate-800" />
+                    <Skeleton className="h-9 w-full" />
                   </CardFooter>
                 </Card>
               ))}
             </div>
           ) : drafts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
-              <FileText className="h-12 w-12 text-slate-500 mb-4 opacity-40" />
-              <p className="text-lg font-medium text-slate-400">
+              <FileText className="h-12 w-12 text-slate-400 dark:text-slate-500 mb-4 opacity-50" />
+              <p className="text-lg font-medium text-slate-700 dark:text-slate-400">
                 No drafts in this queue
               </p>
               <p className="text-sm text-slate-500 mt-1">
@@ -463,10 +468,10 @@ export default function ContentQueuePage() {
                 return (
                   <Card
                     key={draft.id}
-                    className="flex flex-col bg-[#0c1b33] border border-slate-800 hover:border-slate-700 hover:shadow-md transition-all duration-200"
+                    className="flex flex-col bg-white border border-slate-200 hover:border-slate-300 shadow-xs hover:shadow-md dark:bg-[#0c1b33] dark:border-slate-800 dark:hover:border-slate-700 dark:shadow-none transition-all duration-200"
                   >
                     <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
-                      <CardTitle className="text-sm font-semibold leading-snug line-clamp-2 pr-2 flex-1 text-white">
+                      <CardTitle className="text-sm font-semibold leading-snug line-clamp-2 pr-2 flex-1 text-slate-900 dark:text-white">
                         {draft.article?.title ||
                           draft.topic?.name ||
                           draft.cluster?.theme ||
@@ -478,10 +483,10 @@ export default function ContentQueuePage() {
                           <span
                             className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
                               qualityScore >= 85
-                                ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30"
                                 : qualityScore >= 70
-                                  ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
-                                  : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                                  ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-400 dark:border-amber-500/30"
+                                  : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30"
                             }`}
                           >
                             {Math.round(qualityScore)}/100
@@ -491,7 +496,7 @@ export default function ContentQueuePage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="w-6 h-6 text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                            className="w-6 h-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-red-400 dark:hover:bg-red-500/10"
                             onClick={() => handleRejectOne(draft.id)}
                             title="Reject draft"
                           >
@@ -503,7 +508,7 @@ export default function ContentQueuePage() {
 
                     <CardContent className="flex-1 space-y-3">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5 text-xs text-slate-400 min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
                           <Building className="w-3 h-3 shrink-0" />
                           <span className="truncate">{sourceName}</span>
                         </div>
@@ -511,7 +516,7 @@ export default function ContentQueuePage() {
                           {topicLabel && (
                             <Badge
                               variant="outline"
-                              className="text-[10px] border-orange-500/30 text-orange-300 bg-orange-500/10"
+                              className="text-[10px] border-orange-200 text-orange-700 bg-orange-50 dark:border-orange-500/30 dark:text-orange-300 dark:bg-orange-500/10"
                             >
                               {topicLabel}
                             </Badge>
@@ -519,14 +524,14 @@ export default function ContentQueuePage() {
                           {draft.carouselPdfUrl && (
                             <Badge
                               variant="outline"
-                              className="text-[10px] border-sky-500/30 text-sky-300 bg-sky-500/10"
+                              className="text-[10px] border-sky-200 text-sky-700 bg-sky-50 dark:border-sky-500/30 dark:text-sky-300 dark:bg-sky-500/10"
                             >
                               <BookOpen className="w-2.5 h-2.5 mr-1" />
                               PDF
                             </Badge>
                           )}
                           {impactScore && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20">
                               <Zap className="w-3 h-3" />
                               {impactScore}
                             </span>
@@ -534,7 +539,7 @@ export default function ContentQueuePage() {
                         </div>
                       </div>
 
-                      <div className="text-sm text-slate-300 leading-relaxed line-clamp-4">
+                      <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed line-clamp-4">
                         <PostContentPreview
                           content={
                             chosenVersion?.content || "No content generated"
@@ -555,7 +560,7 @@ export default function ContentQueuePage() {
                           )}
                         </span>
                         {chosenVersion?.generatedBy && (
-                          <span className="ml-auto text-[11px] text-slate-400">
+                          <span className="ml-auto text-[11px] text-slate-500 dark:text-slate-400">
                             {chosenVersion.generatedBy === "USER"
                               ? "Your edit"
                               : chosenVersion.generatedBy}
@@ -570,7 +575,7 @@ export default function ContentQueuePage() {
                         className="w-full"
                       >
                         <Button
-                          className="w-full group border-slate-700 bg-slate-800/80 hover:bg-orange-600 text-slate-100 hover:text-white font-medium transition-colors"
+                          className="w-full group border-slate-200 bg-slate-50 hover:bg-orange-600 text-slate-800 hover:text-white dark:border-slate-700 dark:bg-slate-800/80 dark:hover:bg-orange-600 dark:text-slate-100 dark:hover:text-white font-medium transition-colors"
                           variant="outline"
                         >
                           Review in Studio

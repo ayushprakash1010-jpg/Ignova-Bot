@@ -188,8 +188,8 @@ function EntityChips({ entities }: { entities: Entities }) {
         return (
           <div key={key}>
             <div className="flex items-center gap-1.5 mb-2">
-              <Icon className="w-3.5 h-3.5 text-slate-400" />
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+              <Icon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 {key}
               </span>
             </div>
@@ -197,7 +197,7 @@ function EntityChips({ entities }: { entities: Entities }) {
               {items.map((item) => (
                 <span
                   key={item}
-                  className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium border bg-slate-900 text-slate-200 border-slate-700"
+                  className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium border bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700"
                 >
                   {item}
                 </span>
@@ -229,10 +229,10 @@ function CopyButton({ text }: { text: string }) {
       variant="outline"
       size="sm"
       onClick={handleCopy}
-      className="h-8 gap-1.5 text-xs border-slate-700 bg-slate-800 text-slate-200 hover:text-white hover:bg-slate-700"
+      className="h-8 gap-1.5 text-xs"
     >
       {copied ? (
-        <Check className="w-3.5 h-3.5 text-emerald-400" />
+        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
       ) : (
         <Copy className="w-3.5 h-3.5" />
       )}
@@ -318,7 +318,7 @@ function ScheduledPostBanner({
     return (
       <div
         role="status"
-        className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-sky-500/40 bg-sky-500/10 p-4 text-sm text-sky-100"
+        className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-500/40 dark:bg-sky-500/10 p-4 text-sm dark:text-sky-100"
       >
         <div className="flex items-start gap-2.5 min-w-0">
           {isPublishing ? (
@@ -332,7 +332,7 @@ function ScheduledPostBanner({
                 ? `Publishing to the ${channel}…`
                 : `Scheduled for ${formatWhen(post.scheduledFor)} on the ${channel}.`}
             </p>
-            <p className="text-xs text-sky-200/80 mt-0.5">
+            <p className="text-xs text-sky-800/80 dark:text-sky-200/80 mt-0.5">
               The selected version is the one that publishes, so saving edits or
               picking another version changes the post. To move or cancel it,
               use the Calendar.
@@ -341,7 +341,7 @@ function ScheduledPostBanner({
         </div>
         <Link
           href="/dashboard/calendar"
-          className="text-xs font-semibold text-sky-300 hover:underline shrink-0"
+          className="text-xs font-semibold text-sky-700 dark:text-sky-300 hover:underline shrink-0"
         >
           Open Calendar
         </Link>
@@ -353,7 +353,7 @@ function ScheduledPostBanner({
     return (
       <div
         role="status"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-100"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 p-4 text-sm dark:text-emerald-100"
       >
         <p className="flex items-center gap-2.5 font-semibold">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -364,7 +364,7 @@ function ScheduledPostBanner({
             href={post.publishedUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 hover:underline shrink-0"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:underline shrink-0"
           >
             View on LinkedIn <ExternalLink className="w-3 h-3" />
           </a>
@@ -377,14 +377,14 @@ function ScheduledPostBanner({
     return (
       <div
         role="alert"
-        className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-100"
+        className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-500/40 dark:bg-rose-500/10 p-4 text-sm dark:text-rose-100"
       >
         <div className="flex items-start gap-2.5 min-w-0">
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
           <div className="min-w-0">
             <p className="font-semibold">Publishing to the {channel} failed.</p>
             {post.errorMessage && (
-              <p className="text-xs text-rose-200/90 mt-0.5 break-words">
+              <p className="text-xs text-rose-700 dark:text-rose-200/90 mt-0.5 break-words">
                 {post.errorMessage}
               </p>
             )}
@@ -406,7 +406,7 @@ function ScheduledPostBanner({
           </Button>
           <Link
             href="/dashboard/calendar"
-            className="text-xs font-semibold text-rose-300 hover:underline"
+            className="text-xs font-semibold text-rose-700 dark:text-rose-300 hover:underline"
           >
             Reschedule in Calendar
           </Link>
@@ -1105,8 +1105,8 @@ DESIGN REQUIREMENTS:
   if (loading) {
     return (
       <div className="p-8 space-y-4">
-        <Skeleton className="h-10 w-64 bg-slate-800" />
-        <Skeleton className="h-96 w-full bg-slate-800 rounded-xl" />
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-96 w-full rounded-xl" />
       </div>
     );
   }
@@ -1114,10 +1114,12 @@ DESIGN REQUIREMENTS:
   if (!draft) {
     return (
       <div className="p-12 text-center">
-        <p className="text-slate-400 text-lg">Draft not found.</p>
+        <p className="text-slate-600 dark:text-slate-400 text-lg">
+          Draft not found.
+        </p>
         <Link
           href="/dashboard/content"
-          className="inline-flex items-center gap-2 mt-4 text-orange-400 hover:underline text-sm"
+          className="inline-flex items-center gap-2 mt-4 text-orange-600 dark:text-orange-400 hover:underline text-sm"
         >
           <ArrowLeft className="w-4 h-4" /> Return to Review Queue
         </Link>
@@ -1154,20 +1156,20 @@ DESIGN REQUIREMENTS:
   return (
     <div className="flex flex-col min-h-full">
       {/* TOP STICKY BAR */}
-      <div className="border-b border-slate-800 bg-[#061124]/90 backdrop-blur-md px-4 py-3 md:px-8 md:py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
-        <div className="flex items-center gap-4 min-w-0">
+      <div className="border-b border-slate-200 bg-white/95 dark:border-slate-800 dark:bg-[#061124]/90 backdrop-blur-md px-4 py-3 md:px-8 md:py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <Link
             href="/dashboard/content"
-            className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors shrink-0"
+            className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Review Queue</span>
           </Link>
-          <span className="text-slate-700">|</span>
-          <Badge className="bg-orange-500/15 text-orange-300 border-orange-500/30 shrink-0">
+          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <Badge className="bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30 shrink-0">
             {IGNOVA_TOPICS[resolvedTopicKey]?.shortLabel}
           </Badge>
-          <span className="text-sm font-medium text-slate-200 truncate">
+          <span className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
             {resolvedTitle}
           </span>
         </div>
@@ -1177,7 +1179,7 @@ DESIGN REQUIREMENTS:
             variant="outline"
             onClick={handleReject}
             disabled={isLocked || scheduleState !== "idle"}
-            className="border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300"
+            className="border-rose-200 bg-white text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:border-red-500/30 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10 dark:hover:text-red-300"
           >
             Reject
           </Button>
@@ -1224,34 +1226,29 @@ DESIGN REQUIREMENTS:
       {/* 2-COLUMN SPLIT */}
       <div className="flex-1 flex flex-col lg:flex-row">
         {/* LEFT: Source Intelligence & Visual/Carousel Studio */}
-        <div className="lg:w-1/2 p-4 md:p-8 space-y-6 border-b lg:border-b-0 lg:border-r border-slate-800">
-          <Card className="bg-[#0c1b33] border-slate-800 text-white">
-            <CardHeader className="pb-3 border-b border-slate-800">
+        <div className="lg:w-1/2 p-4 md:p-8 space-y-6 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800">
+          <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none">
+            <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <Badge className="bg-[#0a66c2] text-white">
                   {draft.targetPlatform}
                 </Badge>
                 {draft.sourceType && (
-                  <Badge
-                    variant="outline"
-                    className="border-slate-700 text-slate-300"
-                  >
-                    {draft.sourceType}
-                  </Badge>
+                  <Badge variant="outline">{draft.sourceType}</Badge>
                 )}
                 {draft.article?.analysis?.impactScore && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
                     <Zap className="w-3 h-3 mr-1" /> Impact:{" "}
                     {draft.article.analysis.impactScore}
                   </span>
                 )}
               </div>
-              <CardTitle className="text-xl font-bold leading-snug text-white">
+              <CardTitle className="text-xl font-bold leading-snug text-slate-900 dark:text-white">
                 {resolvedTitle}
               </CardTitle>
             </CardHeader>
             {draft.article?.externalUrl && (
-              <CardContent className="pt-3 pb-3 bg-slate-900/50 flex items-center justify-between text-xs text-slate-400">
+              <CardContent className="pt-3 pb-3 bg-slate-50 dark:bg-slate-900/50 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
                 <span className="truncate max-w-[340px]">
                   {draft.article.externalUrl}
                 </span>
@@ -1259,7 +1256,7 @@ DESIGN REQUIREMENTS:
                   href={draft.article.externalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-orange-400 hover:underline shrink-0"
+                  className="inline-flex items-center gap-1 font-semibold text-orange-600 dark:text-orange-400 hover:underline shrink-0"
                 >
                   Source <ExternalLink className="w-3 h-3" />
                 </a>
@@ -1268,11 +1265,11 @@ DESIGN REQUIREMENTS:
           </Card>
 
           {/* Visuals & Carousel Studio */}
-          <Card className="bg-[#0c1b33] border-slate-800 text-white overflow-hidden">
-            <CardHeader className="pb-3 border-b border-slate-800">
+          <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none overflow-hidden">
+            <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base font-semibold flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-orange-400" />
+                  <ImageIcon className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                   Ignova Visual &amp; Carousel Studio
                 </CardTitle>
                 {carouselPdfUrl && (
@@ -1280,7 +1277,7 @@ DESIGN REQUIREMENTS:
                     href={carouselPdfUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline"
                   >
                     <BookOpen className="w-3.5 h-3.5" /> PDF Carousel Ready
                   </a>
@@ -1294,7 +1291,7 @@ DESIGN REQUIREMENTS:
                   <img
                     src={resolvedImageUrl}
                     alt="Post image preview"
-                    className="w-full max-h-80 object-contain bg-[#061124]"
+                    className="w-full max-h-80 object-contain bg-slate-100 dark:bg-[#061124]"
                   />
                   {customImageUrl && (
                     <button
@@ -1307,12 +1304,12 @@ DESIGN REQUIREMENTS:
                   )}
                 </div>
               ) : (
-                <div className="h-36 flex items-center justify-center bg-slate-900/60 text-slate-400 text-sm">
+                <div className="h-36 flex items-center justify-center bg-slate-50 text-slate-500 dark:bg-slate-900/60 dark:text-slate-400 text-sm">
                   Auto-generated Ignova cover will be used
                 </div>
               )}
 
-              <div className="p-4 border-t border-slate-800 space-y-2.5">
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Button
                     size="sm"
@@ -1353,12 +1350,12 @@ DESIGN REQUIREMENTS:
                     size="sm"
                     onClick={handleGenerateAi}
                     disabled={isGeneratingAi}
-                    className="h-8 gap-1.5 text-xs border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+                    className="h-8 gap-1.5 text-xs"
                   >
                     {isGeneratingAi ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <Sparkles className="w-3.5 h-3.5 text-orange-400" />
+                      <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
                     )}
                     Topic Stock Visual
                   </Button>
@@ -1367,9 +1364,9 @@ DESIGN REQUIREMENTS:
                     size="sm"
                     onClick={handleShuffleImage}
                     disabled={isShufflingImage}
-                    className="h-8 gap-1.5 text-xs border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+                    className="h-8 gap-1.5 text-xs"
                   >
-                    <Shuffle className="w-3.5 h-3.5 text-sky-400" />
+                    <Shuffle className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                     Shuffle Branded Cover
                   </Button>
                 </div>
@@ -1378,9 +1375,9 @@ DESIGN REQUIREMENTS:
                   variant="outline"
                   size="sm"
                   onClick={handleOpenChatGptWithPrompt}
-                  className="w-full h-8 gap-1.5 text-xs border-slate-700 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+                  className="w-full h-8 gap-1.5 text-xs"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-orange-400" />
+                  <ExternalLink className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
                   {copiedPrompt
                     ? "Copied & Opening ChatGPT..."
                     : "Open in ChatGPT (Ignova Prompt)"}
@@ -1399,7 +1396,7 @@ DESIGN REQUIREMENTS:
                     size="sm"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isUploadingImage}
-                    className="h-8 gap-1.5 text-xs border-slate-700 bg-slate-900 text-slate-300 flex-1"
+                    className="h-8 gap-1.5 text-xs flex-1"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     {isUploadingImage ? "Uploading..." : "Upload Image"}
@@ -1408,7 +1405,7 @@ DESIGN REQUIREMENTS:
                     variant="outline"
                     size="sm"
                     onClick={() => setShowUrlInput(!showUrlInput)}
-                    className="h-8 gap-1.5 text-xs border-slate-700 bg-slate-900 text-slate-300 flex-1"
+                    className="h-8 gap-1.5 text-xs flex-1"
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     Paste URL
@@ -1418,7 +1415,7 @@ DESIGN REQUIREMENTS:
                       variant="outline"
                       size="sm"
                       onClick={handleResetImage}
-                      className="h-8 gap-1 text-xs border-slate-700 bg-slate-900 text-slate-300"
+                      className="h-8 gap-1 text-xs"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                     </Button>
@@ -1433,7 +1430,7 @@ DESIGN REQUIREMENTS:
                       value={urlInputValue}
                       onChange={(e) => setUrlInputValue(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && handlePasteUrl()}
-                      className="flex-1 h-8 px-3 text-xs border border-slate-700 bg-slate-900 rounded-md text-white"
+                      className="flex-1 h-8 px-3 text-xs border border-slate-300 bg-white rounded-md text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     />
                     <Button
                       size="sm"
@@ -1449,15 +1446,15 @@ DESIGN REQUIREMENTS:
           </Card>
 
           {/* Summary & Entities */}
-          <Card className="bg-[#0c1b33] border-slate-800 text-white">
-            <CardHeader className="pb-3 border-b border-slate-800">
+          <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none">
+            <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <FileText className="w-4 h-4 text-orange-400" />
+                <FileText className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                 Context &amp; Operational Takeaways
               </CardTitle>
             </CardHeader>
             <CardContent className="pt-4">
-              <p className="text-sm leading-relaxed text-slate-300 whitespace-pre-line">
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
                 {draft.article?.analysis?.summary ||
                   draft.cluster?.synthesisText ||
                   draft.topic?.name ||
@@ -1466,10 +1463,10 @@ DESIGN REQUIREMENTS:
             </CardContent>
           </Card>
 
-          <Card className="bg-[#0c1b33] border-slate-800 text-white">
-            <CardHeader className="pb-3 border-b border-slate-800">
+          <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none">
+            <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <Tag className="w-4 h-4 text-sky-400" />
+                <Tag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 Extracted Entities &amp; Metrics
               </CardTitle>
             </CardHeader>
@@ -1482,29 +1479,29 @@ DESIGN REQUIREMENTS:
         {/* RIGHT: Quality Scorer, Rewrite Studio, Editor & LinkedIn Preview */}
         <div className="lg:w-1/2 p-4 md:p-8 space-y-6">
           {scheduleState === "ready" && (
-            <Card className="bg-[#0c1b33] border-2 border-orange-500/60 text-white shadow-lg">
-              <CardHeader className="pb-3 border-b border-slate-800">
+            <Card className="bg-white border-2 border-orange-400 text-slate-900 shadow-lg dark:bg-[#0c1b33] dark:border-orange-500/60 dark:text-white">
+              <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <CardTitle className="text-base font-bold">
                       Schedule this post
                     </CardTitle>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
                       Approved. Pick when and where it goes out.
                     </p>
                   </div>
                   {isSuggestedTime && (
-                    <Badge className="bg-orange-500/20 text-orange-300 border-orange-500/30">
+                    <Badge className="bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30">
                       Suggested time
                     </Badge>
                   )}
                 </div>
               </CardHeader>
               <CardContent className="pt-4 space-y-4">
-                <div className="bg-slate-900/70 border border-slate-700 rounded-lg p-3.5 space-y-2">
+                <div className="bg-slate-50 border border-slate-200 dark:bg-slate-900/70 dark:border-slate-700 rounded-lg p-3.5 space-y-2">
                   <Label
                     htmlFor="schedule-time"
-                    className="text-xs font-semibold text-orange-400 uppercase tracking-wider flex items-center gap-1.5"
+                    className="text-xs font-semibold text-orange-700 dark:text-orange-400 uppercase tracking-wider flex items-center gap-1.5"
                   >
                     <Clock className="w-3.5 h-3.5" />
                     Publishing time (your local time)
@@ -1520,11 +1517,11 @@ DESIGN REQUIREMENTS:
                     }}
                     aria-invalid={!!scheduleError}
                     aria-describedby="schedule-time-help"
-                    className="w-full h-9 px-3 text-sm rounded-md border border-slate-700 bg-slate-950 text-white [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    className="w-full h-9 px-3 text-sm rounded-md border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-orange-500"
                   />
                   <div
                     id="schedule-time-help"
-                    className="text-xs text-slate-400"
+                    className="text-xs text-slate-600 dark:text-slate-400"
                   >
                     {recommendation ? (
                       <>
@@ -1541,7 +1538,7 @@ DESIGN REQUIREMENTS:
                               );
                               setScheduleError(null);
                             }}
-                            className="ml-1 font-semibold text-orange-400 hover:underline"
+                            className="ml-1 font-semibold text-orange-600 dark:text-orange-400 hover:underline"
                           >
                             Use suggested time
                           </button>
@@ -1552,14 +1549,17 @@ DESIGN REQUIREMENTS:
                     )}
                   </div>
                   {scheduleError && (
-                    <p role="alert" className="text-xs text-rose-300">
+                    <p
+                      role="alert"
+                      className="text-xs text-rose-600 dark:text-rose-300"
+                    >
                       {scheduleError}
                     </p>
                   )}
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                  <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                     Publishing Destination
                   </Label>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1574,8 +1574,8 @@ DESIGN REQUIREMENTS:
                         publishingChannel === "buffer" && isBufferConfigured
                           ? "bg-orange-600 text-white border-orange-600"
                           : isBufferConfigured
-                            ? "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"
-                            : "bg-slate-900/40 border-slate-800 text-slate-500 cursor-not-allowed"
+                            ? "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                            : "bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-900/40 dark:border-slate-800 dark:text-slate-500 cursor-not-allowed"
                       }`}
                     >
                       <Building2 className="w-4 h-4" /> IGNOVA Company Page
@@ -1593,28 +1593,28 @@ DESIGN REQUIREMENTS:
                         hasLinkedInConnection
                           ? "bg-[#0a66c2] text-white border-[#0a66c2]"
                           : hasLinkedInConnection
-                            ? "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"
-                            : "bg-slate-900/40 border-slate-800 text-slate-500 cursor-not-allowed"
+                            ? "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                            : "bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-900/40 dark:border-slate-800 dark:text-slate-500 cursor-not-allowed"
                       }`}
                     >
                       <User className="w-4 h-4" /> Personal Profile
                     </button>
                   </div>
                   {!isBufferConfigured && !hasLinkedInConnection ? (
-                    <p className="text-xs text-rose-300 flex items-start gap-1.5">
+                    <p className="text-xs text-rose-700 dark:text-rose-300 flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       No publishing destination is set up. Add the Make.com
                       webhook (COMPANY_PAGE_WEBHOOK_URL) or connect LinkedIn in{" "}
                       <Link
                         href="/dashboard/settings"
-                        className="underline hover:text-rose-200"
+                        className="underline hover:text-rose-800 dark:hover:text-rose-200"
                       >
                         Settings
                       </Link>
                       .
                     </p>
                   ) : (
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
                       {publishingChannel === "buffer"
                         ? "Posts to the IGNOVA CONSULTING Company Page through your Make.com scenario."
                         : "Posts to your connected personal LinkedIn profile."}
@@ -1623,7 +1623,7 @@ DESIGN REQUIREMENTS:
                     </p>
                   )}
                   {carouselPdfUrl && publishingChannel === "buffer" && (
-                    <p className="text-xs text-amber-300 flex items-start gap-1.5">
+                    <p className="text-xs text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       Make.com posts only an image to the Company Page, so this
                       post goes out with its cover image, not the PDF carousel.
@@ -1631,7 +1631,7 @@ DESIGN REQUIREMENTS:
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800">
+                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
                   <Button
                     onClick={handleConfirmSchedule}
                     disabled={
@@ -1652,7 +1652,6 @@ DESIGN REQUIREMENTS:
                     variant="outline"
                     onClick={() => setScheduleState("idle")}
                     disabled={isScheduling}
-                    className="border-slate-700 text-slate-300"
                   >
                     Not now
                   </Button>
@@ -1666,14 +1665,14 @@ DESIGN REQUIREMENTS:
           )}
 
           {/* Post Editor Card */}
-          <Card className="bg-[#0c1b33] border-slate-800 text-white overflow-hidden">
-            <CardHeader className="pb-3 border-b border-slate-800">
+          <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none overflow-hidden">
+            <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="text-base font-bold">
                     Post Content &amp; AI Rewrite Studio
                   </CardTitle>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
                     Select an archetype, refine copy, and review readiness score
                   </p>
                 </div>
@@ -1681,8 +1680,8 @@ DESIGN REQUIREMENTS:
               </div>
 
               {draft.versions && draft.versions.length > 0 && (
-                <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-800 flex-wrap">
-                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-200 dark:border-slate-800 flex-wrap">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                     Archetypes:
                   </span>
                   <div className="flex gap-2 flex-wrap">
@@ -1698,7 +1697,7 @@ DESIGN REQUIREMENTS:
                             isActive
                               ? config?.activeColor ||
                                 "bg-orange-600 text-white"
-                              : "bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:border-slate-700"
                           }`}
                         >
                           <span>{config?.icon || "📝"}</span>
@@ -1725,31 +1724,31 @@ DESIGN REQUIREMENTS:
             <CardContent className="pt-4 space-y-3">
               {/* Quality Score Breakdown */}
               {activeScore && (
-                <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-2">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 dark:bg-slate-900/70 dark:border-slate-800 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-300">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
                       LinkedIn Readiness Score
                     </span>
                     <span
                       className={`font-bold ${
                         activeScore.totalScore >= 85
-                          ? "text-emerald-400"
+                          ? "text-emerald-600 dark:text-emerald-400"
                           : activeScore.totalScore >= 70
-                            ? "text-amber-400"
-                            : "text-rose-400"
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-rose-600 dark:text-rose-400"
                       }`}
                     >
                       {Math.round(activeScore.totalScore)} / 100
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-2 text-[11px] text-slate-400">
+                  <div className="grid grid-cols-4 gap-2 text-[11px] text-slate-600 dark:text-slate-400">
                     <div>Hook: {activeScore.hookScore}/30</div>
                     <div>Mobile: {activeScore.readabilityScore}/25</div>
                     <div>Data: {activeScore.specificityScore}/25</div>
                     <div>CTA: {activeScore.ctaAndFormatScore}/20</div>
                   </div>
                   {activeScore.warnings?.length > 0 && (
-                    <div className="flex items-start gap-1.5 text-[11px] text-amber-300 pt-1">
+                    <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 pt-1">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>{activeScore.warnings.join(" • ")}</span>
                     </div>
@@ -1774,9 +1773,9 @@ DESIGN REQUIREMENTS:
                     variant="outline"
                     disabled={isRewriting}
                     onClick={() => handleRewrite(btn.id)}
-                    className="h-7 text-[11px] gap-1 border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-orange-300"
+                    className="h-7 text-[11px] gap-1"
                   >
-                    <Wand2 className="w-3 h-3 text-orange-400" />
+                    <Wand2 className="w-3 h-3 text-orange-600 dark:text-orange-400" />
                     {btn.label}
                   </Button>
                 ))}
@@ -1788,14 +1787,15 @@ DESIGN REQUIREMENTS:
                   value={customInstruction}
                   onChange={(e) => setCustomInstruction(e.target.value)}
                   placeholder="Custom rewrite instruction (e.g., focus on automotive Tier-1 suppliers)..."
-                  className="flex-1 h-8 px-3 text-xs rounded-md border border-slate-700 bg-slate-900 text-white placeholder:text-slate-500"
+                  className="flex-1 h-8 px-3 text-xs rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
                 />
                 <Button
                   type="button"
                   size="sm"
+                  variant="secondary"
                   disabled={isRewriting || !customInstruction.trim()}
                   onClick={() => handleRewrite("custom")}
-                  className="h-8 text-xs bg-slate-800 hover:bg-slate-700 text-white"
+                  className="h-8 text-xs"
                 >
                   {isRewriting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1808,7 +1808,7 @@ DESIGN REQUIREMENTS:
               {restorable && (
                 <div
                   role="status"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/40 bg-sky-500/10 p-3 text-xs text-sky-100"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-500/40 dark:bg-sky-500/10 p-3 text-xs dark:text-sky-100"
                 >
                   <span>
                     You have unsaved edits from {formatWhen(restorable.savedAt)}{" "}
@@ -1828,7 +1828,7 @@ DESIGN REQUIREMENTS:
                       size="sm"
                       variant="outline"
                       onClick={handleDiscardLocalEdit}
-                      className="h-7 text-xs border-slate-700 bg-slate-900 text-slate-300"
+                      className="h-7 text-xs"
                     >
                       Discard
                     </Button>
@@ -1841,29 +1841,32 @@ DESIGN REQUIREMENTS:
                 aria-label="Post text"
                 value={editedText}
                 onChange={(e) => setEditedText(e.target.value)}
-                className="w-full min-h-[340px] p-4 rounded-lg border border-slate-700 bg-slate-950 text-slate-100 font-sans text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-500 resize-y"
+                className="w-full min-h-[340px] p-4 rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 font-sans text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-500 resize-y"
                 placeholder="Compose or edit your LinkedIn post here..."
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
-                <span className="text-slate-400">
+                <span className="text-slate-600 dark:text-slate-400">
                   Best: 900–1,950 characters with 3–5 hashtags
                 </span>
                 <span
                   className={`font-semibold ${
                     isTooLong
-                      ? "text-rose-400"
+                      ? "text-rose-600 dark:text-rose-400"
                       : isOptimal
-                        ? "text-emerald-400"
-                        : "text-amber-400"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-amber-600 dark:text-amber-400"
                   }`}
                 >
                   {charCount} / 3000 chars
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                <span className="text-xs text-slate-400" aria-live="polite">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <span
+                  className="text-xs text-slate-500 dark:text-slate-400"
+                  aria-live="polite"
+                >
                   {isPublished
                     ? "This post is published, so saving is off."
                     : isDirty
@@ -1873,9 +1876,10 @@ DESIGN REQUIREMENTS:
                 <Button
                   type="button"
                   size="sm"
+                  variant="secondary"
                   onClick={handleSave}
                   disabled={!isDirty || isSaving || isPublished}
-                  className="h-8 gap-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-white"
+                  className="h-8 gap-1.5 text-xs"
                 >
                   {isSaving ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1889,8 +1893,8 @@ DESIGN REQUIREMENTS:
           </Card>
 
           {/* LinkedIn Live Preview */}
-          <Card className="bg-[#0c1b33] border-slate-800 text-white overflow-hidden">
-            <CardHeader className="pb-3 border-b border-slate-800 flex flex-row items-center justify-between">
+          <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none overflow-hidden">
+            <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800 flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-base font-bold flex items-center gap-2">
                   <span className="w-5 h-5 rounded bg-[#0a66c2] text-white flex items-center justify-center text-xs font-bold">
@@ -1898,14 +1902,11 @@ DESIGN REQUIREMENTS:
                   </span>
                   LinkedIn Live Preview
                 </CardTitle>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Real-time feed card + 210-char mobile fold indicator
                 </p>
               </div>
-              <Badge
-                variant="outline"
-                className="text-xs text-slate-300 border-slate-700"
-              >
+              <Badge variant="outline" className="text-xs">
                 {IGNOVA_BRAND.shortName}
               </Badge>
             </CardHeader>

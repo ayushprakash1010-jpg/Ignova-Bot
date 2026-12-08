@@ -176,10 +176,10 @@ export default function SettingsPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {/* ── Quality & High-Value Article Filtering Card ── */}
-        <Card className="border-emerald-500/30 bg-emerald-950/10">
+        <Card className="border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-950/10">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-emerald-400" />
+              <Sliders className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
               Content Quality Thresholds
             </CardTitle>
             <CardDescription>
@@ -190,14 +190,14 @@ export default function SettingsPage() {
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex justify-between items-center text-sm">
-                <label className="font-medium text-white flex items-center gap-1.5">
+                <label className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
                   Standard Feed Threshold
-                  <span className="text-xs text-emerald-400 font-bold">
+                  <span className="text-xs text-emerald-700 dark:text-emerald-400 font-bold">
                     ({analysisThreshold}/10)
                   </span>
                 </label>
               </div>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-slate-600 dark:text-zinc-400">
                 Minimum Business Impact score required for RSS sources (ET
                 Industry, Mint, LEI) to trigger draft generation.
               </p>
@@ -206,22 +206,22 @@ export default function SettingsPage() {
                 step="0.1"
                 min="1"
                 max="10"
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 value={analysisThreshold}
                 onChange={(e) => setAnalysisThreshold(e.target.value)}
               />
             </div>
 
-            <div className="space-y-1.5 pt-2 border-t border-zinc-800">
+            <div className="space-y-1.5 pt-2 border-t border-emerald-200 dark:border-zinc-800">
               <div className="flex justify-between items-center text-sm">
-                <label className="font-medium text-white flex items-center gap-1.5">
+                <label className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
                   AI Hunter Threshold
-                  <span className="text-xs text-blue-400 font-bold">
+                  <span className="text-xs text-blue-700 dark:text-blue-400 font-bold">
                     ({hunterThreshold}/10)
                   </span>
                 </label>
               </div>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-slate-600 dark:text-zinc-400">
                 Minimum impact score for AI Hunter discovered articles to
                 trigger draft generation.
               </p>
@@ -230,7 +230,7 @@ export default function SettingsPage() {
                 step="0.1"
                 min="1"
                 max="10"
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 value={hunterThreshold}
                 onChange={(e) => setHunterThreshold(e.target.value)}
               />
@@ -332,7 +332,7 @@ export default function SettingsPage() {
                     </div>
                   </div>
                 </div>
-                <details className="rounded-md border border-zinc-800 p-3">
+                <details className="rounded-md border border-slate-200 dark:border-zinc-800 p-3">
                   <summary className="cursor-pointer text-sm font-medium">
                     Make.com scenario checklist
                   </summary>

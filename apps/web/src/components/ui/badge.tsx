@@ -11,11 +11,11 @@ const badgeVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground [a]:hover:bg-primary/80",
         secondary:
-          "bg-zinc-800 text-zinc-200 border-zinc-700 [a]:hover:bg-zinc-700",
+          "bg-slate-100 text-slate-700 border-slate-200 [a]:hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 dark:[a]:hover:bg-zinc-700",
         destructive:
           "bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20",
         outline:
-          "border border-zinc-700 bg-zinc-850/60 text-zinc-200 [a]:hover:bg-zinc-800 [a]:hover:text-white dark:border-zinc-700 dark:bg-zinc-850/60 dark:text-zinc-200",
+          "border border-slate-200 bg-white text-slate-700 [a]:hover:bg-slate-100 [a]:hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-200 dark:[a]:hover:bg-zinc-800 dark:[a]:hover:text-white",
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",

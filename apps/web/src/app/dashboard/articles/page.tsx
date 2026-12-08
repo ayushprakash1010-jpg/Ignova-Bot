@@ -33,44 +33,44 @@ const TOPIC_CONFIG: Record<
 > = {
   MANUFACTURING_IN_INDIA: {
     label: "Manufacturing in India",
-    color: "text-orange-400",
-    bg: "bg-orange-500/10",
-    border: "border-orange-500/30",
+    color: "text-orange-700 dark:text-orange-400",
+    bg: "bg-orange-50 dark:bg-orange-500/10",
+    border: "border-orange-200 dark:border-orange-500/30",
     icon: Factory,
   },
   INDUSTRY_4_0: {
     label: "Industry 4.0",
-    color: "text-sky-400",
-    bg: "bg-sky-500/10",
-    border: "border-sky-500/30",
+    color: "text-sky-700 dark:text-sky-400",
+    bg: "bg-sky-50 dark:bg-sky-500/10",
+    border: "border-sky-200 dark:border-sky-500/30",
     icon: Cpu,
   },
   IOT_IMPLEMENTATION: {
     label: "IoT Implementation",
-    color: "text-cyan-400",
-    bg: "bg-cyan-500/10",
-    border: "border-cyan-500/30",
+    color: "text-cyan-700 dark:text-cyan-400",
+    bg: "bg-cyan-50 dark:bg-cyan-500/10",
+    border: "border-cyan-200 dark:border-cyan-500/30",
     icon: Wifi,
   },
   LEAN_MANUFACTURING: {
     label: "Lean Manufacturing",
-    color: "text-emerald-400",
-    bg: "bg-emerald-500/10",
-    border: "border-emerald-500/30",
+    color: "text-emerald-700 dark:text-emerald-400",
+    bg: "bg-emerald-50 dark:bg-emerald-500/10",
+    border: "border-emerald-200 dark:border-emerald-500/30",
     icon: Gauge,
   },
   SIX_SIGMA: {
     label: "Six Sigma",
-    color: "text-violet-400",
-    bg: "bg-violet-500/10",
-    border: "border-violet-500/30",
+    color: "text-violet-700 dark:text-violet-400",
+    bg: "bg-violet-50 dark:bg-violet-500/10",
+    border: "border-violet-200 dark:border-violet-500/30",
     icon: Award,
   },
   BUILDING_LEADERS: {
     label: "Building Leaders",
-    color: "text-amber-400",
-    bg: "bg-amber-500/10",
-    border: "border-amber-500/30",
+    color: "text-amber-700 dark:text-amber-400",
+    bg: "bg-amber-50 dark:bg-amber-500/10",
+    border: "border-amber-200 dark:border-amber-500/30",
     icon: Users,
   },
 };
@@ -92,14 +92,20 @@ function TopicBadge({ topic }: { topic: string }) {
 function StatusBadge({ status }: { status: string }) {
   const normalized = (status || "").toUpperCase();
   const styles: Record<string, string> = {
-    ANALYZED: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
-    DISCOVERED: "bg-blue-500/10 text-blue-400 border-blue-500/30",
-    SKIPPED: "bg-zinc-800/80 text-zinc-400 border-zinc-700",
-    CONTENT_GENERATED: "bg-purple-500/10 text-purple-400 border-purple-500/30",
-    SEMANTIC_DUPLICATE: "bg-amber-500/10 text-amber-400 border-amber-500/30",
+    ANALYZED:
+      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30",
+    DISCOVERED:
+      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/30",
+    SKIPPED:
+      "bg-slate-100 text-slate-600 border-slate-200 dark:bg-zinc-800/80 dark:text-zinc-400 dark:border-zinc-700",
+    CONTENT_GENERATED:
+      "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/10 dark:text-purple-400 dark:border-purple-500/30",
+    SEMANTIC_DUPLICATE:
+      "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30",
   };
   const badgeClass =
-    styles[normalized] || "bg-zinc-800 text-zinc-300 border-zinc-700";
+    styles[normalized] ||
+    "bg-slate-100 text-slate-700 border-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700";
 
   return (
     <span
@@ -180,10 +186,10 @@ export default function ArticlesPage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight text-white">
+        <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
           Article Inbox
         </h1>
-        <p className="text-slate-400 mt-1 text-sm">
+        <p className="text-slate-600 dark:text-slate-400 mt-1 text-sm">
           Full-text manufacturing, Industry 4.0, IIoT, Lean, Six Sigma &amp;
           leadership signals.
         </p>
@@ -191,19 +197,16 @@ export default function ArticlesPage() {
 
       <form onSubmit={handleSearch} className="flex gap-4 items-center">
         <div className="relative flex-1 max-w-2xl">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-500" />
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" />
           <Input
             type="search"
             placeholder="Search articles..."
-            className="pl-8 bg-[#0c1b33] border-slate-800 text-white placeholder:text-slate-500"
+            className="pl-8 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:placeholder:text-slate-500"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
-        <Button
-          type="submit"
-          className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-        >
+        <Button type="submit" variant="outline" className="h-8">
           Search
         </Button>
         {searchQuery && (
@@ -225,8 +228,8 @@ export default function ArticlesPage() {
           onClick={() => setActiveTopic("ALL")}
           className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
             activeTopic === "ALL"
-              ? "bg-orange-600 text-white border-transparent shadow-sm"
-              : "bg-transparent text-slate-400 border-slate-700 hover:border-slate-500 hover:text-slate-200"
+              ? "bg-orange-600 text-white border-transparent shadow-xs"
+              : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:text-slate-200"
           }`}
         >
           All Topics
@@ -241,7 +244,7 @@ export default function ArticlesPage() {
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
                 isActive
                   ? `${cfg.bg} ${cfg.color} ${cfg.border}`
-                  : "bg-transparent text-slate-400 border-slate-700 hover:border-slate-500 hover:text-slate-200"
+                  : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:text-slate-200"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -252,23 +255,29 @@ export default function ArticlesPage() {
       </div>
 
       {!loading && (
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-slate-600 dark:text-slate-400">
           Showing{" "}
-          <span className="text-white font-semibold">{filtered.length}</span>{" "}
+          <span className="text-slate-900 dark:text-white font-semibold">
+            {filtered.length}
+          </span>{" "}
           articles
         </p>
       )}
 
       <div className="space-y-4">
         {loading ? (
-          <p className="text-slate-400">Loading articles...</p>
+          <p className="text-slate-600 dark:text-slate-400">
+            Loading articles...
+          </p>
         ) : filtered.length === 0 ? (
-          <p className="text-slate-400">No articles found for this topic.</p>
+          <p className="text-slate-600 dark:text-slate-400">
+            No articles found for this topic.
+          </p>
         ) : (
           filtered.map((article) => (
             <div
               key={article.id}
-              className="p-4 rounded-lg bg-[#0c1b33] border border-slate-800 hover:border-slate-700 flex flex-col md:flex-row gap-4 justify-between items-start transition-colors"
+              className="p-4 rounded-xl bg-white border border-slate-200 hover:border-slate-300 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:hover:border-slate-700 dark:shadow-none flex flex-col md:flex-row gap-4 justify-between items-start transition-colors"
             >
               <div className="space-y-2 flex-1">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -276,7 +285,7 @@ export default function ArticlesPage() {
                     href={`/dashboard/articles/${article.id}`}
                     className="hover:underline flex-1"
                   >
-                    <h3 className="font-semibold text-lg text-white leading-snug">
+                    <h3 className="font-semibold text-lg text-slate-900 dark:text-white leading-snug">
                       {article.title}
                     </h3>
                   </Link>
@@ -290,7 +299,7 @@ export default function ArticlesPage() {
                   </div>
                 </div>
 
-                <p className="text-slate-400 text-sm line-clamp-2">
+                <p className="text-slate-600 dark:text-slate-400 text-sm line-clamp-2">
                   {article.rawText?.substring(0, 220) ||
                     "No content available."}
                 </p>
@@ -311,7 +320,7 @@ export default function ArticlesPage() {
                     href={article.externalUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-1 text-orange-400 hover:underline"
+                    className="flex items-center gap-1 text-orange-600 dark:text-orange-400 hover:underline"
                   >
                     <ExternalLink className="h-3 w-3" /> Original Source
                   </a>
@@ -333,15 +342,15 @@ export default function ArticlesPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="w-full border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-white"
+                  className="w-full"
                   onClick={() => handleAnalyze(article.id)}
                 >
                   Analyze Now
                 </Button>
                 <Button
                   size="sm"
-                  variant="outline"
-                  className="w-full border-slate-800 bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200"
+                  variant="ghost"
+                  className="w-full"
                   onClick={() => handleSkip(article.id)}
                 >
                   Skip

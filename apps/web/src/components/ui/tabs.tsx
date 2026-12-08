@@ -24,11 +24,11 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-zinc-400 bg-zinc-900 border border-zinc-800 group-data-horizontal/tabs:h-9 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
+  "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-slate-600 bg-slate-100 border border-slate-200 dark:text-zinc-400 dark:bg-zinc-900 dark:border-zinc-800 group-data-horizontal/tabs:h-9 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
   {
     variants: {
       variant: {
-        default: "bg-zinc-900",
+        default: "bg-slate-100 dark:bg-zinc-900",
         line: "gap-1 bg-transparent",
       },
     },
@@ -58,8 +58,8 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex h-[calc(100%-2px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap text-zinc-400 transition-all hover:text-white focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-        "data-active:bg-zinc-800 data-active:text-white data-active:shadow-sm data-active:border-zinc-700/60",
+        "relative inline-flex h-[calc(100%-2px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap text-slate-600 transition-all hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
+        "data-active:bg-white data-active:text-slate-900 data-active:shadow-xs data-active:border-slate-200 dark:data-active:bg-zinc-800 dark:data-active:text-white dark:data-active:shadow-sm dark:data-active:border-zinc-700/60",
         className,
       )}
       {...props}
