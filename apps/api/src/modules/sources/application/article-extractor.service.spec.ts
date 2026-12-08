@@ -1,5 +1,6 @@
 import {
   ArticleExtractorService,
+  extractGarturlFromBatchResponse,
   isGoogleNewsUrl,
 } from './article-extractor.service';
 import { SsrfGuardService } from '../../../common/security/ssrf-guard.service';
@@ -47,5 +48,47 @@ describe('ArticleExtractorService URL safety', () => {
     expect(fetchSpy.mock.calls[0][0]).toBe(
       'https://example.com/story?ref=news.google.com',
     );
+  });
+
+  it('decodes Google News batchexecute payloads with escaped quotes and unicode query params', () => {
+    const rpcBody = `)]}'
+
+[["wrb.fr","Fbv4je","[\\"garturlres\\",\\"https://www.potatopro.com/news/2026/pepsico-india?a\\u003d1\\u0026b\\u003d2\\",1]",null,null,null,""]]`;
+
+    expect(extractGarturlFromBatchResponse(rpcBody)).toBe(
+      'https://www.potatopro.com/news/2026/pepsico-india?a=1&b=2',
+    );
+  });
+
+  it('resolves a Google News URL via batchexecute and fetches the canonical publisher page', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          '<html><body><div data-n-a-sg="sig1" data-n-a-ts="12345" data-n-a-id="CBMiTest"></div></body></html>',
+          { headers: { 'content-type': 'text/html' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          `)]}'\n\n[["wrb.fr","Fbv4je","[\\"garturlres\\",\\"https://publisher.example/india-plant\\",1]",null,null,null,""]]`,
+          { headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          '<html><body><article><p>' +
+            'A real Indian manufacturing plant expansion story. '.repeat(20) +
+            '</p></article></body></html>',
+          { headers: { 'content-type': 'text/html' } },
+        ),
+      );
+
+    const result = await extractor.extractFromUrl(
+      'https://news.google.com/rss/articles/CBMiTest?oc=5',
+    );
+
+    expect(result.resolvedUrl).toBe('https://publisher.example/india-plant');
+    expect(result.fullText).toContain('Indian manufacturing plant expansion');
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 });

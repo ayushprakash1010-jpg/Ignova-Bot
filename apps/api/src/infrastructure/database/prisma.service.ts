@@ -26,34 +26,57 @@ export class PrismaService
         );
       });
 
-      // Seed default thresholds only if missing so Settings UI edits persist across restarts
-      await this.systemSetting
-        .upsert({
-          where: { key: 'config.analysis_threshold' },
-          update: {},
-          create: {
-            key: 'config.analysis_threshold',
-            value: '7.5',
-            description: 'Min impactScore to trigger generation',
-          },
-        })
-        .catch((err) => {
-          this.logger.warn(`Auto-sync for analysis_threshold: ${err.message}`);
-        });
-
-      await this.systemSetting
-        .upsert({
-          where: { key: 'config.hunter_threshold' },
-          update: {},
-          create: {
-            key: 'config.hunter_threshold',
-            value: '6.8',
-            description: 'Min impactScore for AI Hunter to trigger generation',
-          },
-        })
-        .catch((err) => {
-          this.logger.warn(`Auto-sync for hunter_threshold: ${err.message}`);
-        });
+      // Seed default settings only if missing so Settings UI edits persist across restarts
+      const defaultSettings = [
+        {
+          key: 'config.analysis_threshold',
+          value: '8.2',
+          description: 'Min impactScore to trigger generation',
+        },
+        {
+          key: 'config.hunter_threshold',
+          value: '7.8',
+          description: 'Min impactScore for AI Hunter to trigger generation',
+        },
+        {
+          key: 'config.max_daily_article_drafts',
+          value: '8',
+          description: 'Max active article drafts kept per IST day',
+        },
+        {
+          key: 'config.max_daily_pillar_drafts',
+          value: '3',
+          description: 'Max active article drafts per pillar per IST day',
+        },
+        {
+          key: 'config.max_daily_cluster_drafts',
+          value: '2',
+          description: 'Max cluster drafts generated per IST day',
+        },
+        {
+          key: 'config.tier1_override_score',
+          value: '9.0',
+          description:
+            'Score threshold allowed to bypass daily cap via Tier-1 overflow',
+        },
+        {
+          key: 'feature.trend_auto_generation',
+          value: 'false',
+          description:
+            'Enable/disable automatic draft generation from detected trends',
+        },
+      ];
+      for (const s of defaultSettings) {
+        await this.systemSetting
+          .upsert({
+            where: { key: s.key },
+            update: {},
+            create: s,
+          })
+          .catch((err) => {
+            this.logger.warn(`Auto-sync for ${s.key}: ${err.message}`);
+          });
+      }
     } catch (error) {
       this.logger.error('Failed to connect to database', error);
       throw error;

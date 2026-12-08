@@ -5,6 +5,8 @@ import {
   FOLLOW_REQUEST,
   GENERIC_OPENERS,
   MARKDOWN_SYNTAX,
+  TAKEAWAY_QUESTION_PATTERN,
+  TEMPLATE_LEAK_PATTERN,
 } from '../../prompts/templates/writer/writing-rules';
 
 export interface QualityScoreOptions {
@@ -186,6 +188,13 @@ export class DraftQualityService {
       warnings.push(`Remove AI cliché(s): ${foundBans.join(', ')}`);
     }
 
+    if (TEMPLATE_LEAK_PATTERN.test(text)) {
+      specificityScore -= 8;
+      warnings.push(
+        'Remove copied prompt instruction labels; write direct sentences.',
+      );
+    }
+
     if (options.sourceText?.trim()) {
       const unsupported = findUnsupportedNumbers(text, options.sourceText);
       if (unsupported.length > 0) {
@@ -225,6 +234,13 @@ export class DraftQualityService {
         'Remove the follow/like request; the IGNOVA page already shows a Follow button.',
       );
     }
+
+    if (TAKEAWAY_QUESTION_PATTERN.test(text)) {
+      ctaAndFormatScore -= 4;
+      warnings.push(
+        'Keep "Takeaway:" as a statement and put the closing question on its own line.',
+      );
+    }
     ctaAndFormatScore = Math.max(0, Math.min(20, ctaAndFormatScore));
 
     const totalScore =
@@ -248,6 +264,8 @@ export class DraftQualityService {
         (w) =>
           w.startsWith('Check these numbers') ||
           w.startsWith('Remove AI cliché') ||
+          w.startsWith('Remove copied prompt') ||
+          w.startsWith('Keep "Takeaway:"') ||
           w.startsWith('Remove the follow') ||
           w.startsWith('Remove markdown'),
       )

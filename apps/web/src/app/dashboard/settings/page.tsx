@@ -62,9 +62,11 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordLoading, setPasswordLoading] = useState(false);
 
-  // Quality Thresholds
-  const [analysisThreshold, setAnalysisThreshold] = useState("7.5");
-  const [hunterThreshold, setHunterThreshold] = useState("6.8");
+  // Quality Thresholds & Daily Budget
+  const [analysisThreshold, setAnalysisThreshold] = useState("8.2");
+  const [hunterThreshold, setHunterThreshold] = useState("7.8");
+  const [maxDailyArticleDrafts, setMaxDailyArticleDrafts] = useState("8");
+  const [maxDailyPillarDrafts, setMaxDailyPillarDrafts] = useState("3");
   const [thresholdLoading, setThresholdLoading] = useState(false);
 
   useEffect(() => {
@@ -79,12 +81,20 @@ export default function SettingsPage() {
           const t = (tRes?.data || tRes) as {
             analysisThreshold?: number;
             hunterThreshold?: number;
+            maxDailyArticleDrafts?: number;
+            maxDailyPillarDrafts?: number;
           };
           if (t?.analysisThreshold !== undefined) {
             setAnalysisThreshold(t.analysisThreshold.toString());
           }
           if (t?.hunterThreshold !== undefined) {
             setHunterThreshold(t.hunterThreshold.toString());
+          }
+          if (t?.maxDailyArticleDrafts !== undefined) {
+            setMaxDailyArticleDrafts(t.maxDailyArticleDrafts.toString());
+          }
+          if (t?.maxDailyPillarDrafts !== undefined) {
+            setMaxDailyPillarDrafts(t.maxDailyPillarDrafts.toString());
           }
         } catch {
           // Non-admin or route not available
@@ -112,6 +122,8 @@ export default function SettingsPage() {
   const handleSaveThresholds = async () => {
     const aVal = parseFloat(analysisThreshold);
     const hVal = parseFloat(hunterThreshold);
+    const dVal = parseInt(maxDailyArticleDrafts, 10);
+    const pVal = parseInt(maxDailyPillarDrafts, 10);
     if (
       isNaN(aVal) ||
       aVal < 1 ||
@@ -123,11 +135,24 @@ export default function SettingsPage() {
       toast.error("Thresholds must be numbers between 1 and 10.");
       return;
     }
+    if (
+      isNaN(dVal) ||
+      dVal < 1 ||
+      dVal > 50 ||
+      isNaN(pVal) ||
+      pVal < 1 ||
+      pVal > 20
+    ) {
+      toast.error("Daily draft caps must be valid positive numbers.");
+      return;
+    }
     setThresholdLoading(true);
     try {
       await apiClient.put("/admin/feature-flags/thresholds", {
         analysisThreshold: aVal,
         hunterThreshold: hVal,
+        maxDailyArticleDrafts: dVal,
+        maxDailyPillarDrafts: pVal,
       });
       toast.success("Quality thresholds updated successfully!");
     } catch (e) {
@@ -234,6 +259,40 @@ export default function SettingsPage() {
                 value={hunterThreshold}
                 onChange={(e) => setHunterThreshold(e.target.value)}
               />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-emerald-200 dark:border-zinc-800">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-900 dark:text-white block">
+                  Daily News Draft Cap
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="50"
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  value={maxDailyArticleDrafts}
+                  onChange={(e) => setMaxDailyArticleDrafts(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-900 dark:text-white block">
+                  Max per Pillar / Day
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  value={maxDailyPillarDrafts}
+                  onChange={(e) => setMaxDailyPillarDrafts(e.target.value)}
+                />
+              </div>
+              <p className="col-span-2 text-[11px] text-slate-600 dark:text-zinc-400">
+                Targets ~10–12 drafts/day total (with Playbooks &amp; Clusters).
+                Stronger late arrivals automatically replace weaker unreviewed
+                drafts.
+              </p>
             </div>
 
             <Button

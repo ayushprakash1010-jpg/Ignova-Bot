@@ -27,11 +27,11 @@ export const POST_FORMATS: Record<string, PostFormat> = {
     name: 'Executive Brief',
     suits: ALL_SOURCES,
     instructions: `- Hook: the most important fact in plain words (for news: who, what, where, how big).
-- Then exactly 3 bullets starting with "•":
-  • What happened or what is at stake, with the source's numbers.
-  • What it takes on the shop floor to deliver it (processes, people, quality, systems).
-  • What it means for Indian manufacturers, suppliers or plant leaders.
-- Close with one line starting "Takeaway:" and then one specific question for plant and operations leaders.`,
+- Then exactly 3 bullets starting with "•" written as direct sentences (NEVER copy labels like "What happened or what is at stake:" into the output):
+  • First bullet: what happened and why it matters, with the source's numbers.
+  • Second bullet: what it takes on the shop floor to deliver it (processes, people, quality, systems).
+  • Third bullet: what it means for Indian manufacturers, suppliers or plant leaders.
+- Close with one short insight statement starting "Takeaway: " (must be a statement, not a question), followed on the next line by one specific question for plant and operations leaders.`,
   },
   'Framework & Playbook': {
     name: 'Framework & Playbook',

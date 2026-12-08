@@ -3,6 +3,59 @@ import * as cheerio from 'cheerio';
 import { Readability } from '@mozilla/readability';
 import { SsrfGuardService } from '../../../common/security/ssrf-guard.service';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Extracts the resolved publisher URL from a Google News `batchexecute` RPC
+ * response, handling both escaped (`\"`) and unescaped JSON payloads.
+ */
+export function extractGarturlFromBatchResponse(text: string): string | null {
+  if (!text) return null;
+
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim();
+    if (!line.startsWith('[')) continue;
+    try {
+      const rows = JSON.parse(line);
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        if (
+          Array.isArray(row) &&
+          row[0] === 'wrb.fr' &&
+          typeof row[2] === 'string' &&
+          row[2].includes('garturlres')
+        ) {
+          const inner = JSON.parse(row[2]);
+          if (
+            Array.isArray(inner) &&
+            typeof inner[1] === 'string' &&
+            /^https?:\/\//i.test(inner[1])
+          ) {
+            return inner[1];
+          }
+        }
+      }
+    } catch {
+      // Fall through to regex extraction for chunked/partial frames
+    }
+  }
+
+  const regexMatch = text.match(
+    /\[\\?"garturlres\\?",\s*\\?"(https?:(?:\\.|[^"\\])+)\\?"/,
+  );
+  if (regexMatch?.[1]) {
+    return regexMatch[1]
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_m, hex) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      )
+      .replace(/\\\//g, '/')
+      .replace(/\\"/g, '"')
+      .replace(/\\+$/, '');
+  }
+
+  return null;
+}
+
 /** True only when the host is Google News itself, not when the URL merely mentions it. */
 export function isGoogleNewsUrl(url: string): boolean {
   try {
@@ -11,6 +64,8 @@ export function isGoogleNewsUrl(url: string): boolean {
     return false;
   }
 }
+
+export { DAY_MS as EXTRACTOR_DAY_MS };
 
 export interface ExtractedArticlePayload {
   resolvedUrl: string;
@@ -43,13 +98,16 @@ export class ArticleExtractorService {
         const decoded = await this.resolveGoogleNewsUrl(rawUrl);
         if (decoded && !isGoogleNewsUrl(decoded)) {
           resolvedUrl = decoded;
+        } else {
+          // Avoid re-downloading Google News's JS wrapper page when decoding fails.
+          return { resolvedUrl, imageUrl: null };
         }
       }
 
       this.ssrfGuard.assertSafeUrl(resolvedUrl);
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6500);
+      const timeout = setTimeout(() => controller.abort(), 8500);
       const response = await fetch(resolvedUrl, {
         headers: {
           'User-Agent': this.userAgent,
@@ -145,7 +203,7 @@ export class ArticleExtractorService {
   private async resolveGoogleNewsUrl(gnewsUrl: string): Promise<string | null> {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4500);
+      const timeout = setTimeout(() => controller.abort(), 6000);
       const res = await fetch(gnewsUrl, {
         headers: { 'User-Agent': this.userAgent },
         redirect: 'follow',
@@ -186,7 +244,7 @@ export class ArticleExtractorService {
         ];
         const body = `f.req=${encodeURIComponent(JSON.stringify([[rpcPayload]]))}`;
         const rpcCtrl = new AbortController();
-        const rpcTimeout = setTimeout(() => rpcCtrl.abort(), 4500);
+        const rpcTimeout = setTimeout(() => rpcCtrl.abort(), 5000);
         const rpcRes = await fetch(
           'https://news.google.com/_/DotsSplashUi/data/batchexecute',
           {
@@ -203,11 +261,9 @@ export class ArticleExtractorService {
 
         if (rpcRes.ok) {
           const text = await rpcRes.text();
-          const urlMatch = text.match(/\["garturlres","(https?:[^"\\]+)"/);
-          if (urlMatch?.[1]) {
-            return urlMatch[1]
-              .replace(/\\u003d/g, '=')
-              .replace(/\\u0026/g, '&');
+          const decodedUrl = extractGarturlFromBatchResponse(text);
+          if (decodedUrl) {
+            return decodedUrl;
           }
         }
       }

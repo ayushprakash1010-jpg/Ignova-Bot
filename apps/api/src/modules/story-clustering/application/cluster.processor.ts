@@ -33,10 +33,21 @@ export class ClusterProcessor {
         where: { id: payload.articleId },
         include: { analysis: true },
       });
-      if (!article || article.clusterId) return; // Already clustered somehow
+      if (
+        !article ||
+        article.clusterId ||
+        article.status === 'SKIPPED' ||
+        article.status === 'SEMANTIC_DUPLICATE'
+      ) {
+        return;
+      }
+
+      if ((article.analysis?.impactScore ?? 0) < 7.0) {
+        return;
+      }
 
       const similarityThreshold = parseFloat(
-        await this.settingsCache.get('config.cluster_similarity', '0.80'),
+        await this.settingsCache.get('config.cluster_similarity', '0.85'),
       );
 
       const windowHours = parseInt(

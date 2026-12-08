@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common';
 import {
   ContentGenerationProcessor,
   publisherFor,
+  selectDailySlot,
+  startOfIstDay,
 } from './content-generation.processor';
 
 const LONG_TEXT =
@@ -67,6 +69,11 @@ describe('ContentGenerationProcessor', () => {
     prisma = {
       article: {
         findUnique: jest.fn().mockResolvedValue(articleWith()),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      contentDraft: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockResolvedValue({}),
       },
     };
@@ -146,5 +153,146 @@ describe('ContentGenerationProcessor', () => {
 
     expect(draftWriter.write).not.toHaveBeenCalled();
     expect(prisma.article.update).not.toHaveBeenCalled();
+  });
+
+  it('holds excess lower-impact articles in ANALYZED when daily cap is full with stronger drafts', async () => {
+    prisma.article.findUnique.mockResolvedValue(
+      articleWith({
+        topic: 'IOT_IMPLEMENTATION',
+        analysis: { ...articleWith().analysis, impactScore: 8.2 },
+      }),
+    );
+    prisma.contentDraft.findMany.mockResolvedValue(
+      Array.from({ length: 8 }, (_, i) => ({
+        id: `d-${i}`,
+        status: 'DRAFT',
+        topicKey: i < 4 ? 'INDUSTRY_4_0' : 'LEAN_MANUFACTURING',
+        article: { analysis: { impactScore: 8.6 } },
+      })),
+    );
+
+    await run();
+
+    expect(draftWriter.write).not.toHaveBeenCalled();
+    expect(prisma.article.update).not.toHaveBeenCalled();
+  });
+
+  it('replaces the weakest unreviewed draft when a higher-impact article arrives after the cap', async () => {
+    prisma.article.findUnique.mockResolvedValue(
+      articleWith({
+        topic: 'IOT_IMPLEMENTATION',
+        analysis: { ...articleWith().analysis, impactScore: 9.1 },
+      }),
+    );
+    prisma.contentDraft.findMany.mockResolvedValue([
+      {
+        id: 'approved-low',
+        status: 'APPROVED',
+        topicKey: 'INDUSTRY_4_0',
+        article: { analysis: { impactScore: 7.5 } },
+      },
+      {
+        id: 'weakest-draft',
+        status: 'DRAFT',
+        topicKey: 'INDUSTRY_4_0',
+        article: { analysis: { impactScore: 8.2 } },
+      },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        id: `strong-${i}`,
+        status: 'DRAFT',
+        topicKey: 'LEAN_MANUFACTURING',
+        article: { analysis: { impactScore: 8.8 } },
+      })),
+    ]);
+
+    await run();
+
+    expect(draftWriter.write).toHaveBeenCalledTimes(1);
+    expect(prisma.contentDraft.update).toHaveBeenCalledWith({
+      where: { id: 'weakest-draft' },
+      data: { status: 'ARCHIVED' },
+    });
+  });
+
+  it('allows Tier-1 (>= 9.0) overflow when existing daily drafts are already approved', async () => {
+    prisma.article.findUnique.mockResolvedValue(
+      articleWith({
+        topic: 'IOT_IMPLEMENTATION',
+        analysis: { ...articleWith().analysis, impactScore: 9.2 },
+      }),
+    );
+    prisma.contentDraft.findMany.mockResolvedValue(
+      Array.from({ length: 8 }, (_, i) => ({
+        id: `approved-${i}`,
+        status: 'APPROVED',
+        topicKey: 'INDUSTRY_4_0',
+        article: { analysis: { impactScore: 8.3 } },
+      })),
+    );
+
+    await run();
+
+    expect(draftWriter.write).toHaveBeenCalledTimes(1);
+    expect(prisma.contentDraft.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('selectDailySlot & startOfIstDay', () => {
+  it('computes midnight IST boundary cleanly across UTC day rollovers', () => {
+    expect(
+      startOfIstDay(new Date('2026-12-08T18:40:00.000Z')).toISOString(),
+    ).toBe('2026-12-08T18:30:00.000Z');
+    expect(
+      startOfIstDay(new Date('2026-12-08T18:20:00.000Z')).toISOString(),
+    ).toBe('2026-12-07T18:30:00.000Z');
+  });
+
+  it('enforces per-pillar quota while allowing higher-scored articles to replace weaker ones in-pillar', () => {
+    const drafts = [
+      {
+        id: 'm1',
+        status: 'DRAFT',
+        topicKey: 'MANUFACTURING_IN_INDIA',
+        impactScore: 8.2,
+      },
+      {
+        id: 'm2',
+        status: 'DRAFT',
+        topicKey: 'MANUFACTURING_IN_INDIA',
+        impactScore: 8.6,
+      },
+      {
+        id: 'm3',
+        status: 'DRAFT',
+        topicKey: 'MANUFACTURING_IN_INDIA',
+        impactScore: 8.8,
+      },
+    ];
+
+    expect(
+      selectDailySlot({
+        impactScore: 8.2,
+        topicKey: 'MANUFACTURING_IN_INDIA',
+        todaysDrafts: drafts,
+        maxDaily: 8,
+        maxPerPillar: 3,
+        tier1OverrideScore: 9.0,
+      }),
+    ).toEqual({ allow: false, reason: 'pillar_cap_reached' });
+
+    expect(
+      selectDailySlot({
+        impactScore: 9.1,
+        topicKey: 'MANUFACTURING_IN_INDIA',
+        todaysDrafts: drafts,
+        maxDaily: 8,
+        maxPerPillar: 3,
+        tier1OverrideScore: 9.0,
+      }),
+    ).toEqual({
+      allow: true,
+      replaceDraftId: 'm1',
+      reason: 'replace_weaker_in_pillar',
+    });
   });
 });

@@ -9,6 +9,24 @@ import { ArticleExtractorService } from './article-extractor.service';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { QUEUES } from '../../../infrastructure/queue/queue.constants';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const MAX_ARTICLE_AGE_DAYS = 21;
+const NON_ARTICLE_URL_PATTERN =
+  /\/(videoshow|photogallery|web-stories|podcast|podcasts|live-blog)\//i;
+
+export function isNonArticleUrl(url: string): boolean {
+  return NON_ARTICLE_URL_PATTERN.test(url || '');
+}
+
+export function isArticleTooOld(
+  publishedAt?: Date | null,
+  now = new Date(),
+  maxAgeDays = MAX_ARTICLE_AGE_DAYS,
+): boolean {
+  if (!publishedAt || Number.isNaN(publishedAt.getTime())) return false;
+  return now.getTime() - publishedAt.getTime() > maxAgeDays * DAY_MS;
+}
+
 @Processor(QUEUES.CRAWL, {
   concurrency: 1,
   drainDelay: 30,
@@ -53,8 +71,16 @@ export class DiscoveryWorker extends WorkerHost {
       const fetchedArticles = await adapter.fetch(source);
       articlesFound = fetchedArticles.length;
 
-      // Cap per-crawl processing to 10 fresh items to respect free-tier Gemini RPM
-      for (const article of fetchedArticles.slice(0, 15)) {
+      // Drop video/gallery stubs and multi-year archive items before capping the batch
+      const freshCandidates = fetchedArticles
+        .filter(
+          (article) =>
+            !isNonArticleUrl(article.url) &&
+            !isArticleTooOld(article.publishedAt),
+        )
+        .slice(0, 15);
+
+      for (const article of freshCandidates) {
         try {
           const hash = this.deduplicationEngine.generateHash(
             article.url,

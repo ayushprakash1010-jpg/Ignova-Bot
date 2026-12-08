@@ -157,6 +157,31 @@ describe('AnalysisProcessor (integration)', () => {
     expect(renderArgs.title).toContain('[REDACTED]');
   });
 
+  it('marks off-topic articles SKIPPED, caps impactScore at 3.5, and does not enqueue embedding', async () => {
+    (mockLlm.generateStructured as jest.Mock).mockResolvedValue({
+      ...MOCK_ANALYSIS_RESULT,
+      isRelevantToIgnova: false,
+      offTopicReason: 'Executive MBA admission notice',
+      impactScore: 7.5,
+    });
+
+    const job = { data: { articleId: MOCK_ARTICLE_ID } } as Job<{
+      articleId: string;
+    }>;
+    await processor.process(job);
+
+    expect(mockPrisma.articleAnalysis!.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ impactScore: 3.5 }),
+      }),
+    );
+    expect(mockPrisma.article!.update).toHaveBeenCalledWith({
+      where: { id: MOCK_ARTICLE_ID },
+      data: { status: 'SKIPPED', topic: null },
+    });
+    expect(mockEmbeddingQueue.add).not.toHaveBeenCalled();
+  });
+
   it('should re-throw LLM errors so BullMQ can retry the job', async () => {
     (mockLlm.generateStructured as jest.Mock).mockRejectedValue(
       new Error('Gemini API returned 503'),

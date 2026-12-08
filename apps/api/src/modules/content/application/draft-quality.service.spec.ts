@@ -87,6 +87,20 @@ describe('DraftQualityService', () => {
     expect(service.needsPolish(result)).toBe(true);
   });
 
+  it('flags copied prompt instruction labels and takeaway-as-question lines for polish', () => {
+    const leakedPost = `Industrial IoT tools are expanding across factories.\n\n• What happened or what is at stake: Plant heads are reviewing OEE platforms.\n\nTakeaway: How are you reviewing software choices?\n\n#IIoT #SmartFactory #Industry40`;
+
+    const result = service.score(leakedPost);
+
+    expect(
+      result.warnings.some((w) => w.startsWith('Remove copied prompt')),
+    ).toBe(true);
+    expect(result.warnings.some((w) => w.startsWith('Keep "Takeaway:"'))).toBe(
+      true,
+    );
+    expect(service.needsPolish(result)).toBe(true);
+  });
+
   it('asks for a statement rather than a question as the first line', () => {
     const questionHook = STRONG_POST.replace(
       'Most IIoT pilots in Indian plants stall before they reach a second line.',

@@ -40,3 +40,10 @@ export const FOLLOW_REQUEST =
 
 /** Markdown LinkedIn shows as raw symbols: **bold**, __bold__, "# Heading". */
 export const MARKDOWN_SYNTAX = /\*\*[^*\n]+\*\*|__[^_\n]+__|^#{1,6}\s/m;
+
+/** Prompt instructions accidentally copied verbatim into the post body. */
+export const TEMPLATE_LEAK_PATTERN =
+  /\b(what happened or what is at stake|what it takes on the shop floor to deliver it|what it means for indian manufacturers, suppliers or plant leaders|scale & capex \/ deployment|shop-floor execution mandate|india ecosystem impact)\s*:/i;
+
+/** "Takeaway:" merged into a question instead of a 1-line insight statement. */
+export const TAKEAWAY_QUESTION_PATTERN = /^\s*takeaway:[^\n]*\?\s*$/im;
