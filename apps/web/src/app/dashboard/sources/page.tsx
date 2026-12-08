@@ -149,7 +149,7 @@ export default function SourcesPage() {
     <div className="p-6 space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-white">
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             Sources Dashboard
           </h1>
           <p className="text-muted-foreground mt-1">
@@ -256,7 +256,7 @@ export default function SourcesPage() {
           <Input
             type="search"
             placeholder="Search sources..."
-            className="pl-8 bg-zinc-900 border-zinc-800"
+            className="pl-8 bg-white border-slate-200 dark:bg-zinc-900 dark:border-zinc-800"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -272,16 +272,19 @@ export default function SourcesPage() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {loading ? (
-          <p className="text-white">Loading sources...</p>
+          <p className="text-slate-600 dark:text-white">Loading sources...</p>
         ) : filteredSources.length === 0 ? (
           <p className="text-muted-foreground">No sources found.</p>
         ) : (
           filteredSources.map((source) => (
-            <Card key={source.id} className="bg-zinc-900 border-zinc-800">
+            <Card
+              key={source.id}
+              className="bg-white border-slate-200 shadow-xs dark:bg-zinc-900 dark:border-zinc-800 dark:shadow-none"
+            >
               <CardHeader className="pb-2">
                 <div className="flex justify-between items-start">
                   <div>
-                    <CardTitle className="text-lg text-white">
+                    <CardTitle className="text-lg text-slate-900 dark:text-white">
                       {source.name}
                     </CardTitle>
                     <CardDescription className="truncate max-w-[200px]">
@@ -298,7 +301,7 @@ export default function SourcesPage() {
                       }
                       className={`cursor-pointer transition-colors ${
                         source.status === "ACTIVE"
-                          ? "bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-transparent dark:hover:bg-emerald-500/20"
                           : "hover:bg-destructive/80"
                       }`}
                     >
@@ -316,7 +319,7 @@ export default function SourcesPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="flex justify-between text-sm text-zinc-400 mb-4">
+                <div className="flex justify-between text-sm text-slate-600 dark:text-zinc-400 mb-4">
                   <div className="flex items-center gap-1">
                     <Activity className="h-4 w-4" />
                     {source.type}
@@ -327,13 +330,13 @@ export default function SourcesPage() {
                   </div>
                   <div>
                     Score:{" "}
-                    <span className="font-bold text-white">
+                    <span className="font-bold text-slate-900 dark:text-white">
                       {source.compositeScore}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex justify-between items-center pt-2 border-t border-zinc-800">
+                <div className="flex justify-between items-center pt-2 border-t border-slate-200 dark:border-zinc-800">
                   <span className="text-xs text-muted-foreground">
                     Articles: {source.totalArticles}
                   </span>

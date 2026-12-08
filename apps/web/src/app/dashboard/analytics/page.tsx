@@ -247,8 +247,8 @@ export default function AnalyticsPage() {
                             <span
                               className={
                                 isHealthy
-                                  ? "text-emerald-400 font-semibold"
-                                  : "text-rose-400 font-semibold"
+                                  ? "text-emerald-600 dark:text-emerald-400 font-semibold"
+                                  : "text-rose-600 dark:text-rose-400 font-semibold"
                               }
                             >
                               {pct}%
@@ -417,7 +417,7 @@ export default function AnalyticsPage() {
                           >
                             {s.name}
                           </td>
-                          <td className="px-4 py-3 font-bold text-emerald-400">
+                          <td className="px-4 py-3 font-bold text-emerald-600 dark:text-emerald-400">
                             {s.articlesCount}
                           </td>
                           <td className="px-4 py-3">
@@ -435,8 +435,8 @@ export default function AnalyticsPage() {
                             <span
                               className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                                 s.status === "ACTIVE"
-                                  ? "bg-emerald-500/15 text-emerald-400"
-                                  : "bg-rose-500/15 text-rose-400"
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-transparent"
+                                  : "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-400 dark:border-transparent"
                               }`}
                             >
                               {s.status}
