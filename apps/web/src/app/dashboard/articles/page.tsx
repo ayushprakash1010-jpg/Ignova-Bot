@@ -200,7 +200,7 @@ export default function ArticlesPage() {
   const total = data && !Array.isArray(data) ? data.total : undefined;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 space-y-6 md:p-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
           Article Inbox
@@ -217,7 +217,7 @@ export default function ArticlesPage() {
           <Input
             type="search"
             placeholder="Search articles..."
-            className="pl-8 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:placeholder:text-slate-500"
+            className="pl-8 bg-white border-slate-200 text-slate-900 placeholder:text-slate-500 dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:placeholder:text-slate-400"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
           />
@@ -244,7 +244,7 @@ export default function ArticlesPage() {
           onClick={() => setActiveTopic("ALL")}
           className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
             activeTopic === "ALL"
-              ? "bg-orange-600 text-white border-transparent shadow-xs"
+              ? "bg-orange-700 text-white border-transparent shadow-xs"
               : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:text-slate-200"
           }`}
         >
@@ -302,11 +302,11 @@ export default function ArticlesPage() {
               key={article.id}
               className="p-4 rounded-xl bg-white border border-slate-200 hover:border-slate-300 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:hover:border-slate-700 dark:shadow-none flex flex-col md:flex-row gap-4 justify-between items-start transition-colors"
             >
-              <div className="space-y-2 flex-1">
+              <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <Link
                     href={`/dashboard/articles/${article.id}`}
-                    className="hover:underline flex-1"
+                    className="hover:underline flex-1 basis-60"
                   >
                     <h3 className="font-semibold text-lg text-slate-900 dark:text-white leading-snug">
                       {article.title}
@@ -329,7 +329,7 @@ export default function ArticlesPage() {
                     "No content available."}
                 </p>
 
-                <div className="flex items-center gap-4 text-xs text-slate-500 pt-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400 pt-2">
                   {article.source && (
                     <span className="flex items-center gap-1">
                       <Hash className="h-3 w-3" /> {article.source.name}
@@ -345,21 +345,21 @@ export default function ArticlesPage() {
                     href={article.externalUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-1 text-orange-600 dark:text-orange-400 hover:underline"
+                    className="flex items-center gap-1 py-1 text-orange-700 dark:text-orange-400 hover:underline"
                   >
                     <ExternalLink className="h-3 w-3" /> Original Source
                   </a>
                 </div>
               </div>
 
-              <div className="flex md:flex-col gap-2 min-w-[130px] w-full md:w-auto">
+              <div className="grid w-full shrink-0 grid-cols-3 gap-2 md:w-32 md:grid-cols-1">
                 <Link
                   href={`/dashboard/articles/${article.id}`}
                   className="w-full"
                 >
                   <Button
                     size="sm"
-                    className="w-full bg-orange-600 hover:bg-orange-500 text-white font-medium border-0"
+                    className="w-full bg-orange-700 hover:bg-orange-800 text-white font-medium border-0"
                   >
                     View Details
                   </Button>

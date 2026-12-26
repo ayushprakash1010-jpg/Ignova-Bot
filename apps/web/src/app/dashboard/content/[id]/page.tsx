@@ -143,28 +143,28 @@ const ARCHETYPE_CONFIG: Record<
   "Executive Brief": {
     label: "Executive Brief",
     icon: "⚡",
-    activeColor: "bg-orange-600 text-white shadow-sm",
+    activeColor: "bg-orange-700 text-white shadow-sm",
   },
   "Framework & Playbook": {
     label: "Framework & Playbook",
     icon: "📘",
-    activeColor: "bg-emerald-600 text-white shadow-sm",
+    activeColor: "bg-emerald-700 text-white shadow-sm",
   },
   "Shopfloor Contrarian": {
     label: "Shopfloor Contrarian",
     icon: "💡",
-    activeColor: "bg-sky-600 text-white shadow-sm",
+    activeColor: "bg-sky-700 text-white shadow-sm",
   },
   // Rotated formats (API: prompts/templates/writer/post-formats.ts).
   "Myth vs Reality": {
     label: "Myth vs Reality",
     icon: "⚖️",
-    activeColor: "bg-rose-600 text-white shadow-sm",
+    activeColor: "bg-rose-700 text-white shadow-sm",
   },
   "Mini Case Study": {
     label: "Mini Case Study",
     icon: "🏭",
-    activeColor: "bg-amber-600 text-white shadow-sm",
+    activeColor: "bg-amber-700 text-white shadow-sm",
   },
   "Self-Check Checklist": {
     label: "Self-Check Checklist",
@@ -189,7 +189,9 @@ function EntityChips({ entities }: { entities: Entities }) {
 
   if (!allKeys.length)
     return (
-      <p className="text-sm text-slate-500 italic">No entities extracted.</p>
+      <p className="text-sm text-slate-600 dark:text-slate-400 italic">
+        No entities extracted.
+      </p>
     );
 
   return (
@@ -209,8 +211,8 @@ function EntityChips({ entities }: { entities: Entities }) {
         return (
           <div key={key}>
             <div className="flex items-center gap-1.5 mb-2">
-              <Icon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              <Icon className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                 {key}
               </span>
             </div>
@@ -253,7 +255,7 @@ function CopyButton({ text }: { text: string }) {
       className="h-8 gap-1.5 text-xs"
     >
       {copied ? (
-        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+        <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
       ) : (
         <Copy className="w-3.5 h-3.5" />
       )}
@@ -359,7 +361,7 @@ function ImageTaskButton({
       {running === task ? (
         <Loader2 className="w-3.5 h-3.5 animate-spin" />
       ) : (
-        <Icon className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+        <Icon className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
       )}
       {children}
     </Button>
@@ -492,7 +494,7 @@ function ScheduledPostBanner({
             size="sm"
             onClick={onRetry}
             disabled={isRetrying || retryDisabled}
-            className="h-8 gap-1.5 bg-rose-600 hover:bg-rose-500 text-white"
+            className="h-8 gap-1.5 bg-rose-700 hover:bg-rose-800 text-white"
           >
             {isRetrying ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1111,7 +1113,7 @@ DESIGN REQUIREMENTS:
         />
         <Link
           href={backHref}
-          className="inline-flex items-center gap-2 mt-4 text-orange-600 dark:text-orange-400 hover:underline text-sm"
+          className="inline-flex items-center gap-2 mt-4 text-orange-700 dark:text-orange-400 hover:underline text-sm"
         >
           <ArrowLeft className="w-4 h-4" /> Back
         </Link>
@@ -1148,15 +1150,17 @@ DESIGN REQUIREMENTS:
     <div className="flex flex-col min-h-full">
       {/* TOP STICKY BAR */}
       <div className="border-b border-slate-200 bg-white/95 dark:border-slate-800 dark:bg-[#061124]/90 backdrop-blur-md px-4 py-3 md:px-8 md:py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-full lg:basis-0">
           <Link
             href={backHref}
-            className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors shrink-0"
+            className="-my-2 inline-flex items-center gap-2 py-2 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{fromToday ? "Today" : "Review Queue"}</span>
           </Link>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span aria-hidden className="text-slate-300 dark:text-slate-700">
+            |
+          </span>
           <Badge className="bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30 shrink-0">
             {IGNOVA_TOPICS[resolvedTopicKey]?.shortLabel}
           </Badge>
@@ -1165,7 +1169,10 @@ DESIGN REQUIREMENTS:
           </span>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0" title={lockedReason}>
+        <div
+          className="flex items-center gap-2 shrink-0 sm:gap-3"
+          title={lockedReason}
+        >
           <Button
             variant="outline"
             onClick={() => setIsRejecting(true)}
@@ -1177,7 +1184,7 @@ DESIGN REQUIREMENTS:
           <Button
             onClick={handleApprove}
             disabled={isLocked || isTooLong || isPreparing}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold gap-2"
+            className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold gap-2"
           >
             {isPreparing ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1192,9 +1199,12 @@ DESIGN REQUIREMENTS:
             <Button
               variant="outline"
               nativeButton={false}
-              render={<Link href={nextHref} />}
+              render={<Link href={nextHref} aria-label="Next draft" />}
             >
-              Next draft <ArrowRight className="w-4 h-4" />
+              <span>
+                Next<span className="hidden sm:inline"> draft</span>
+              </span>{" "}
+              <ArrowRight className="w-4 h-4" />
             </Button>
           )}
         </div>
@@ -1267,7 +1277,7 @@ DESIGN REQUIREMENTS:
                   href={draft.article.externalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-orange-600 dark:text-orange-400 hover:underline shrink-0"
+                  className="inline-flex items-center gap-1 py-1 font-semibold text-orange-700 dark:text-orange-400 hover:underline shrink-0"
                 >
                   Source <ExternalLink className="w-3 h-3" />
                 </a>
@@ -1280,7 +1290,7 @@ DESIGN REQUIREMENTS:
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base font-semibold flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                  <ImageIcon className="w-4 h-4 text-orange-700 dark:text-orange-400" />
                   Post image
                 </CardTitle>
                 {carouselPdfUrl && (
@@ -1337,7 +1347,7 @@ DESIGN REQUIREMENTS:
                   </ImageTaskButton>
                 </div>
                 {!draft.canMakeInfographic && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
                     No infographic for this one: its source has fewer than two
                     figures.
                   </p>
@@ -1349,7 +1359,7 @@ DESIGN REQUIREMENTS:
                   onClick={handleOpenChatGptWithPrompt}
                   className="w-full h-8 gap-1.5 text-xs"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+                  <ExternalLink className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
                   {copiedPrompt
                     ? "Copied & Opening ChatGPT..."
                     : "Open in ChatGPT (Ignova Prompt)"}
@@ -1407,7 +1417,7 @@ DESIGN REQUIREMENTS:
                       size="sm"
                       onClick={handlePasteUrl}
                       disabled={imageTask !== null || !urlInputValue.trim()}
-                      className="h-8 text-xs bg-orange-600 hover:bg-orange-500 text-white"
+                      className="h-8 text-xs bg-orange-700 hover:bg-orange-800 text-white"
                     >
                       Save
                     </Button>
@@ -1421,7 +1431,7 @@ DESIGN REQUIREMENTS:
           <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none">
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <FileText className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                <FileText className="w-4 h-4 text-orange-700 dark:text-orange-400" />
                 Context &amp; Operational Takeaways
               </CardTitle>
             </CardHeader>
@@ -1438,7 +1448,7 @@ DESIGN REQUIREMENTS:
           <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none">
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <Tag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <Tag className="w-4 h-4 text-sky-700 dark:text-sky-400" />
                 Extracted Entities &amp; Metrics
               </CardTitle>
             </CardHeader>
@@ -1467,7 +1477,7 @@ DESIGN REQUIREMENTS:
 
               {draft.versions && draft.versions.length > 0 && (
                 <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-200 dark:border-slate-800 flex-wrap">
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                     Archetypes:
                   </span>
                   <div className="flex gap-2 flex-wrap">
@@ -1483,7 +1493,7 @@ DESIGN REQUIREMENTS:
                           className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
                             isActive
                               ? config?.activeColor ||
-                                "bg-orange-600 text-white"
+                                "bg-orange-700 text-white"
                               : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:border-slate-700"
                           }`}
                         >
@@ -1496,7 +1506,7 @@ DESIGN REQUIREMENTS:
                                 : config.label}
                           </span>
                           {review && (
-                            <span className="opacity-80 text-[10px]">
+                            <span className="text-[10px]">
                               ({reviewScore(review)})
                             </span>
                           )}
@@ -1540,7 +1550,7 @@ DESIGN REQUIREMENTS:
                     onClick={() => handleRewrite(btn.id)}
                     className="h-7 text-[11px] gap-1"
                   >
-                    <Wand2 className="w-3 h-3 text-orange-600 dark:text-orange-400" />
+                    <Wand2 className="w-3 h-3 text-orange-700 dark:text-orange-400" />
                     {btn.label}
                   </Button>
                 ))}
@@ -1552,7 +1562,7 @@ DESIGN REQUIREMENTS:
                   value={customInstruction}
                   onChange={(e) => setCustomInstruction(e.target.value)}
                   placeholder="Custom rewrite instruction (e.g., focus on automotive Tier-1 suppliers)..."
-                  className="flex-1 h-8 px-3 text-xs rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
+                  className="flex-1 h-8 px-3 text-xs rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-400"
                 />
                 <Button
                   type="button"
@@ -1584,7 +1594,7 @@ DESIGN REQUIREMENTS:
                       type="button"
                       size="sm"
                       onClick={handleRestoreLocalEdit}
-                      className="h-7 gap-1 text-xs bg-sky-600 hover:bg-sky-500 text-white"
+                      className="h-7 gap-1 text-xs bg-sky-700 hover:bg-sky-800 text-white"
                     >
                       <Undo2 className="w-3.5 h-3.5" /> Restore
                     </Button>
@@ -1619,8 +1629,8 @@ DESIGN REQUIREMENTS:
                     isTooLong
                       ? "text-rose-600 dark:text-rose-400"
                       : isOptimal
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-amber-600 dark:text-amber-400"
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-amber-700 dark:text-amber-400"
                   }`}
                 >
                   {charCount} / {POST_LENGTH.limit} characters
@@ -1629,7 +1639,7 @@ DESIGN REQUIREMENTS:
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <span
-                  className="text-xs text-slate-500 dark:text-slate-400"
+                  className="text-xs text-slate-600 dark:text-slate-400"
                   aria-live="polite"
                 >
                   {isPublished

@@ -88,7 +88,7 @@ export function LinkedInPostPreview({
       <div className="bg-white rounded-lg border border-[#e0dfdc] shadow-sm overflow-hidden">
         {/* HEADER */}
         <div className="flex items-start justify-between px-4 pt-4 pb-2">
-          <div className="flex items-start gap-3">
+          <div className="flex min-w-0 items-start gap-3">
             <Avatar className="w-[52px] h-[52px] rounded-[4px] shrink-0 border border-[#e0dfdc]">
               {authorAvatar ? (
                 <AvatarImage src={authorAvatar} alt={authorName} />
@@ -112,7 +112,7 @@ export function LinkedInPostPreview({
                   + Follow
                 </span>
               </div>
-              <span className="text-[12px] text-[#00000099] leading-tight mt-[1px] truncate max-w-[300px]">
+              <span className="text-[12px] text-[#00000099] leading-tight mt-[1px] truncate">
                 {authorTitle}
               </span>
               <div className="flex items-center gap-1 text-[12px] text-[#00000099] mt-[2px]">
@@ -123,9 +123,9 @@ export function LinkedInPostPreview({
             </div>
           </div>
 
-          <button className="p-1.5 rounded-full hover:bg-[#00000014] text-[#00000099] transition-colors">
+          <span aria-hidden className="p-1.5 text-[#00000099]">
             <MoreHorizontal className="w-5 h-5" strokeWidth={1.5} />
-          </button>
+          </span>
         </div>
 
         {/* BODY TEXT */}
@@ -255,7 +255,7 @@ export function LinkedInPostPreview({
         </div>
       </div>
 
-      <p className="text-[11px] text-center text-slate-500 mt-2">
+      <p className="text-[11px] text-center text-slate-600 mt-2">
         Feed simulation — preview before publishing
       </p>
     </div>

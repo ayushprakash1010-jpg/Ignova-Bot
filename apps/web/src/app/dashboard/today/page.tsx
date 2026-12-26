@@ -39,7 +39,7 @@ const skippedBefore = new Set<string>();
 
 function KeyHint({ children }: { children: string }) {
   return (
-    <kbd className="ml-1 hidden rounded border border-current/40 px-1 font-sans text-[10px] leading-4 opacity-80 md:inline">
+    <kbd className="ml-1 hidden rounded border border-current/40 px-1 font-sans text-[10px] leading-4 lg:inline">
       {children}
     </kbd>
   );
@@ -329,7 +329,7 @@ export default function TodayPage() {
 
       {isReady && current && (
         <div className="sticky bottom-0 z-10 border-t border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#061124]/95">
-          <div className="mx-auto grid max-w-6xl grid-cols-4 gap-2 px-4 py-3 md:flex md:items-center md:px-8">
+          <div className="mx-auto grid max-w-6xl grid-cols-4 gap-2 px-4 py-3 max-sm:[&_svg]:hidden md:flex md:items-center md:px-8">
             <Button
               onClick={() => act("approve")}
               aria-keyshortcuts="a"
@@ -361,7 +361,7 @@ export default function TodayPage() {
             >
               <Pencil /> Edit <KeyHint>E</KeyHint>
             </Button>
-            <p className="ml-auto hidden text-xs text-slate-600 md:block dark:text-slate-400">
+            <p className="ml-auto hidden text-xs text-slate-600 lg:block dark:text-slate-400">
               {open.length} {open.length === 1 ? "draft" : "drafts"} left
             </p>
           </div>

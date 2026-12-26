@@ -173,8 +173,8 @@ export default function SourcesPage() {
   );
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div className="p-4 space-y-6 md:p-6">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             Sources Dashboard
@@ -332,11 +332,11 @@ export default function SourcesPage() {
         </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {isLoading ? (
           <p className="text-slate-600 dark:text-white">Loading sources...</p>
         ) : !sources ? (
-          <div className="md:col-span-2 lg:col-span-3">
+          <div className="lg:col-span-2 xl:col-span-3">
             <LoadError
               message={getApiErrorMessage(
                 loadError,
@@ -354,24 +354,30 @@ export default function SourcesPage() {
               className="bg-white border-slate-200 shadow-xs dark:bg-zinc-900 dark:border-zinc-800 dark:shadow-none"
             >
               <CardHeader className="pb-2">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <CardTitle className="text-lg text-slate-900 dark:text-white">
+                <div className="flex min-w-0 justify-between items-start gap-2">
+                  <div className="min-w-0">
+                    <CardTitle className="text-lg break-words text-slate-900 dark:text-white">
                       {source.name}
                     </CardTitle>
-                    <CardDescription className="truncate max-w-[200px]">
+                    <CardDescription className="truncate">
                       {source.url}
                     </CardDescription>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1">
                     <Badge
+                      render={<button type="button" />}
+                      title={
+                        source.status === "ACTIVE"
+                          ? "Pause this source"
+                          : "Turn this source on"
+                      }
                       onClick={() =>
                         handleToggleStatus(source.id, source.status)
                       }
                       variant={
                         source.status === "ACTIVE" ? "default" : "destructive"
                       }
-                      className={`cursor-pointer transition-colors ${
+                      className={`h-6 cursor-pointer transition-colors ${
                         source.status === "ACTIVE"
                           ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-transparent dark:hover:bg-emerald-500/20"
                           : "hover:bg-destructive/80"
@@ -382,7 +388,8 @@ export default function SourcesPage() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="text-muted-foreground hover:text-destructive h-6 w-6"
+                      className="text-muted-foreground hover:text-destructive h-8 w-8"
+                      aria-label={`Delete ${source.name}`}
                       onClick={() => setSourceToDelete(source.id)}
                     >
                       <Trash2 className="h-4 w-4" />

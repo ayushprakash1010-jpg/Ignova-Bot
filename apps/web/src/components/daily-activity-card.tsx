@@ -103,7 +103,7 @@ export function DailyActivityCard() {
         {!data ? (
           <Skeleton className="h-40 w-full" />
         ) : (
-          <div className="grid gap-x-8 gap-y-6 md:grid-cols-3">
+          <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-6">
               <Section title="Published">
                 {data.published.length > 0 ? (

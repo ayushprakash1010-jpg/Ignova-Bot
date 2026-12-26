@@ -47,7 +47,7 @@ const StatCard = ({ title, value, icon: Icon, loading }: StatCardProps) => (
       <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
         {title}
       </CardTitle>
-      <Icon className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+      <Icon className="h-4 w-4 text-orange-700 dark:text-orange-400" />
     </CardHeader>
     <CardContent>
       {loading ? (
@@ -193,7 +193,7 @@ export default function DashboardPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-8 animate-in fade-in zoom-in duration-500">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             Dashboard
@@ -281,7 +281,7 @@ export default function DashboardPage() {
         />
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
         <StatCard
           title="Articles (7d)"
           value={overview?.totalArticles ?? "—"}
@@ -360,7 +360,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="text-xs text-slate-800 dark:text-slate-300 mt-0.5 leading-tight font-medium">
                     {t.label}
-                    <span className="text-slate-500 font-normal">
+                    <span className="text-slate-600 dark:text-slate-400 font-normal">
                       {" "}
                       · articles
                     </span>
@@ -387,7 +387,7 @@ export default function DashboardPage() {
         <Card className="flex flex-col bg-white border-slate-200 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:shadow-none">
           <CardHeader>
             <CardTitle className="flex items-center">
-              <Brain className="mr-2 h-5 w-5 text-orange-600 dark:text-orange-500" />
+              <Brain className="mr-2 h-5 w-5 text-orange-700 dark:text-orange-500" />
               Strongest trend
             </CardTitle>
             <CardDescription>
@@ -410,7 +410,7 @@ export default function DashboardPage() {
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 border border-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:border-transparent">
                       {trends[0].articleCount} articles
                     </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                    <span className="text-xs text-slate-600 dark:text-slate-400">
                       last seen{" "}
                       {new Date(trends[0].updatedAt).toLocaleDateString()}
                     </span>
@@ -418,13 +418,13 @@ export default function DashboardPage() {
                 </div>
                 <Link
                   href="/dashboard/trends"
-                  className="text-sm text-orange-600 hover:text-orange-700 dark:text-orange-400 dark:hover:text-orange-300 flex items-center font-medium"
+                  className="text-sm text-orange-700 hover:text-orange-800 dark:text-orange-400 dark:hover:text-orange-300 flex items-center font-medium"
                 >
                   See all trends <ArrowRight className="ml-1 h-3 w-3" />
                 </Link>
               </div>
             ) : (
-              <div className="flex h-full items-center justify-center text-slate-500 text-sm">
+              <div className="flex h-full items-center justify-center text-slate-600 dark:text-slate-400 text-sm">
                 {trendsFailed
                   ? "Couldn't load the trends."
                   : "No active trends detected yet."}
@@ -436,7 +436,7 @@ export default function DashboardPage() {
         <Card className="flex flex-col bg-white border-slate-200 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:shadow-none">
           <CardHeader>
             <CardTitle className="flex items-center">
-              <CheckCircle className="mr-2 h-5 w-5 text-emerald-600 dark:text-emerald-500" />
+              <CheckCircle className="mr-2 h-5 w-5 text-emerald-700 dark:text-emerald-500" />
               Latest Approved Post
             </CardTitle>
             <CardDescription>Ready for publishing to LinkedIn</CardDescription>
@@ -455,14 +455,14 @@ export default function DashboardPage() {
                 </div>
                 <Link
                   href={`/dashboard/content/${drafts[0].id}`}
-                  className="text-sm text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 flex items-center font-medium"
+                  className="text-sm text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300 flex items-center font-medium"
                 >
                   Review or schedule post{" "}
                   <ArrowRight className="ml-1 h-3 w-3" />
                 </Link>
               </div>
             ) : (
-              <div className="flex h-full items-center justify-center text-slate-500 text-sm">
+              <div className="flex h-full items-center justify-center text-slate-600 dark:text-slate-400 text-sm">
                 {draftsFailed
                   ? "Couldn't load the approved posts."
                   : "No approved drafts currently."}

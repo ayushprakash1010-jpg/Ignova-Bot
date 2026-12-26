@@ -14,7 +14,7 @@ export function BrandMark() {
         <span className="font-bold text-sm tracking-tight text-slate-900 dark:text-white block truncate">
           Ignova Bot
         </span>
-        <span className="text-[9.5px] font-semibold text-orange-600 dark:text-orange-400 uppercase tracking-wide block truncate">
+        <span className="text-[9.5px] font-semibold text-orange-700 dark:text-orange-400 uppercase tracking-wide block truncate">
           Shop Floor → Boardroom
         </span>
       </div>

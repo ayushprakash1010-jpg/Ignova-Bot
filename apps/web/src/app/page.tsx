@@ -72,7 +72,7 @@ export default function LandingPage() {
               a
             </span>
           </div>
-          <span className="text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400 hidden sm:inline">
+          <span className="text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-slate-400 hidden sm:inline">
             {IGNOVA_BRAND.tagline}
           </span>
         </div>
@@ -86,7 +86,7 @@ export default function LandingPage() {
           </Link>
           <Link
             href="/dashboard"
-            className="px-4 py-2 text-sm font-semibold bg-orange-600 text-white rounded-full hover:bg-orange-500 transition-colors shadow-sm shadow-orange-600/20"
+            className="px-4 py-2 text-sm font-semibold bg-orange-700 text-white rounded-full hover:bg-orange-800 transition-colors shadow-sm shadow-orange-600/20"
           >
             Dashboard
           </Link>
@@ -103,7 +103,7 @@ export default function LandingPage() {
 
         <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight mb-6 max-w-4xl text-slate-900 dark:text-white">
           Industrial Intelligence &amp;{" "}
-          <span className="text-orange-600 dark:text-orange-500">
+          <span className="text-orange-700 dark:text-orange-500">
             LinkedIn Playbooks.
           </span>
         </h1>
@@ -128,7 +128,7 @@ export default function LandingPage() {
 
         <Link
           href="/dashboard"
-          className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold bg-orange-600 text-white rounded-full hover:bg-orange-500 transition-all shadow-lg shadow-orange-600/20 group z-10"
+          className="inline-flex items-center justify-center px-8 py-4 text-base font-semibold bg-orange-700 text-white rounded-full hover:bg-orange-800 transition-all shadow-lg shadow-orange-600/20 group z-10"
         >
           Launch Ignova Studio
           <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
@@ -138,7 +138,7 @@ export default function LandingPage() {
       <section className="py-20 bg-white dark:bg-[#0c1b33]/50 border-y border-slate-200 dark:border-slate-800/80">
         <div className="max-w-7xl mx-auto px-6 grid md:grid-cols-3 gap-8">
           <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 dark:bg-slate-900/80 dark:border-slate-800">
-            <Factory className="w-6 h-6 text-orange-600 dark:text-orange-400 mb-4" />
+            <Factory className="w-6 h-6 text-orange-700 dark:text-orange-400 mb-4" />
             <h3 className="text-lg font-bold mb-2">Hybrid News + Playbooks</h3>
             <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
               Full-article scraping for India factory capex &amp; IIoT combined
@@ -146,7 +146,7 @@ export default function LandingPage() {
             </p>
           </div>
           <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 dark:bg-slate-900/80 dark:border-slate-800">
-            <Network className="w-6 h-6 text-sky-600 dark:text-sky-400 mb-4" />
+            <Network className="w-6 h-6 text-sky-700 dark:text-sky-400 mb-4" />
             <h3 className="text-lg font-bold mb-2">
               Rotating Formats + AI Review
             </h3>
@@ -157,7 +157,7 @@ export default function LandingPage() {
             </p>
           </div>
           <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 dark:bg-slate-900/80 dark:border-slate-800">
-            <Send className="w-6 h-6 text-emerald-600 dark:text-emerald-400 mb-4" />
+            <Send className="w-6 h-6 text-emerald-700 dark:text-emerald-400 mb-4" />
             <h3 className="text-lg font-bold mb-2">
               Covers &amp; Infographics
             </h3>
@@ -187,7 +187,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <footer className="py-8 text-center text-slate-500 text-sm border-t border-slate-200 dark:border-slate-800">
+      <footer className="py-8 text-center text-slate-600 dark:text-slate-400 text-sm border-t border-slate-200 dark:border-slate-800">
         <p>
           &copy; {new Date().getFullYear()} {IGNOVA_BRAND.name} (
           {IGNOVA_BRAND.domain}). {IGNOVA_BRAND.tagline}

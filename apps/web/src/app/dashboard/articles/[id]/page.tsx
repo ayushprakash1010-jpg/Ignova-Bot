@@ -103,17 +103,20 @@ export default function ArticleDetailPage() {
   const analysis = article.analysis;
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
+    <div className="p-4 space-y-6 max-w-5xl md:p-6">
       <Button variant="ghost" onClick={() => router.back()} className="mb-4">
         <ArrowLeft className="mr-2 h-4 w-4" /> Back to Inbox
       </Button>
 
       <div className="flex flex-col gap-4 border-b border-slate-200 dark:border-zinc-800 pb-6">
-        <div className="flex items-start justify-between">
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+        <div className="flex flex-col-reverse items-start justify-between gap-3 md:flex-row md:gap-4">
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
             {article.title}
           </h1>
-          <Badge variant="outline" className="ml-4 whitespace-nowrap text-sm">
+          <Badge
+            variant="outline"
+            className="shrink-0 whitespace-nowrap text-sm"
+          >
             {articleStatusLabel(article.status)}
           </Badge>
         </div>
@@ -126,15 +129,15 @@ export default function ArticleDetailPage() {
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger>
-                    <span className="text-xs text-slate-500 dark:text-zinc-500 ml-1 inline-flex items-center gap-0.5 cursor-help">
+                    <span className="text-xs text-slate-600 dark:text-slate-400 ml-1 inline-flex items-center gap-0.5 cursor-help">
                       (Score: {article.source.compositeScore})
-                      <HelpCircle className="h-3 w-3 text-slate-500 dark:text-zinc-500" />
+                      <HelpCircle className="h-3 w-3 text-slate-600 dark:text-slate-400" />
                     </span>
                   </TooltipTrigger>
                   <TooltipContent>
                     <p className="font-semibold mb-1">Source Composite Score</p>
                     <p>
-                      A 0-1 reliability rating combining trust score (editorial
+                      A 0-10 reliability rating combining trust score (editorial
                       credibility), authority score (domain reputation), and
                       freshness score (recency of crawls). Higher = more
                       reliable source.
@@ -146,7 +149,7 @@ export default function ArticleDetailPage() {
           )}
           {article.publishedAt && (
             <span className="flex items-center gap-1">
-              <Calendar className="h-4 w-4 text-zinc-500" />
+              <Calendar className="h-4 w-4 text-slate-600 dark:text-slate-400" />
               {new Date(article.publishedAt).toLocaleDateString()}
             </span>
           )}
@@ -154,7 +157,7 @@ export default function ArticleDetailPage() {
             href={article.externalUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1 text-primary hover:underline"
+            className="flex items-center gap-1 py-1 text-primary hover:underline"
           >
             <ExternalLink className="h-4 w-4" /> View Original
           </a>
@@ -212,7 +215,7 @@ export default function ArticleDetailPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-zinc-500 mb-1 flex items-center gap-1">
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
                     Business Impact
                     <TooltipProvider>
                       <Tooltip>
@@ -243,7 +246,7 @@ export default function ArticleDetailPage() {
                 </div>
 
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-zinc-500 mb-1">
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mb-1">
                     Topic
                   </div>
                   <Badge
@@ -255,7 +258,7 @@ export default function ArticleDetailPage() {
                 </div>
 
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-zinc-500 mb-1">
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mb-1">
                     Sentiment
                   </div>
                   <Badge
@@ -280,7 +283,7 @@ export default function ArticleDetailPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-500 mb-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 mb-2">
                     <Building className="h-3 w-3" /> Companies
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -291,7 +294,7 @@ export default function ArticleDetailPage() {
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-slate-500 dark:text-zinc-600 text-sm">
+                      <span className="text-slate-600 dark:text-slate-400 text-sm">
                         None
                       </span>
                     )}
@@ -299,7 +302,7 @@ export default function ArticleDetailPage() {
                 </div>
 
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-500 mb-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 mb-2">
                     <MapPin className="h-3 w-3" /> Locations
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -310,7 +313,7 @@ export default function ArticleDetailPage() {
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-slate-500 dark:text-zinc-600 text-sm">
+                      <span className="text-slate-600 dark:text-slate-400 text-sm">
                         None
                       </span>
                     )}
@@ -318,7 +321,7 @@ export default function ArticleDetailPage() {
                 </div>
 
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-500 mb-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 mb-2">
                     <Cpu className="h-3 w-3" /> Technologies
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -329,7 +332,7 @@ export default function ArticleDetailPage() {
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-slate-500 dark:text-zinc-600 text-sm">
+                      <span className="text-slate-600 dark:text-slate-400 text-sm">
                         None
                       </span>
                     )}
