@@ -222,7 +222,7 @@ export default function SettingsPage() {
         <Card className="border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-950/10">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+              <Sliders className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
               Content Quality Thresholds
             </CardTitle>
             <CardDescription>
@@ -233,7 +233,10 @@ export default function SettingsPage() {
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex justify-between items-center text-sm">
-                <label className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
+                <label
+                  htmlFor="feed-threshold"
+                  className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5"
+                >
                   Standard Feed Threshold
                   <span className="text-xs text-emerald-700 dark:text-emerald-400 font-bold">
                     ({analysisThreshold}/10)
@@ -245,6 +248,7 @@ export default function SettingsPage() {
                 Industry, Mint, LEI) to trigger draft generation.
               </p>
               <input
+                id="feed-threshold"
                 type="number"
                 step="0.1"
                 min="1"
@@ -257,7 +261,10 @@ export default function SettingsPage() {
 
             <div className="space-y-1.5 pt-2 border-t border-emerald-200 dark:border-zinc-800">
               <div className="flex justify-between items-center text-sm">
-                <label className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
+                <label
+                  htmlFor="hunter-threshold"
+                  className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5"
+                >
                   AI Hunter Threshold
                   <span className="text-xs text-blue-700 dark:text-blue-400 font-bold">
                     ({hunterThreshold}/10)
@@ -269,6 +276,7 @@ export default function SettingsPage() {
                 trigger draft generation.
               </p>
               <input
+                id="hunter-threshold"
                 type="number"
                 step="0.1"
                 min="1"
@@ -281,10 +289,14 @@ export default function SettingsPage() {
 
             <div className="grid grid-cols-2 gap-3 pt-2 border-t border-emerald-200 dark:border-zinc-800">
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-900 dark:text-white block">
+                <label
+                  htmlFor="daily-cap"
+                  className="text-xs font-medium text-slate-900 dark:text-white block"
+                >
                   Daily News Draft Cap
                 </label>
                 <input
+                  id="daily-cap"
                   type="number"
                   min="1"
                   max="50"
@@ -294,10 +306,14 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-900 dark:text-white block">
+                <label
+                  htmlFor="pillar-cap"
+                  className="text-xs font-medium text-slate-900 dark:text-white block"
+                >
                   Max per Pillar / Day
                 </label>
                 <input
+                  id="pillar-cap"
                   type="number"
                   min="1"
                   max="20"
@@ -314,7 +330,7 @@ export default function SettingsPage() {
             </div>
 
             <Button
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium mt-2"
+              className="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-medium mt-2"
               onClick={handleSaveThresholds}
               disabled={thresholdLoading}
             >

@@ -85,8 +85,7 @@ export default function TrendsPage() {
           <p className="text-muted-foreground mt-1">
             Technologies, topics and places that several strong articles write
             about in the same week.
-            {trends?.length &&
-              !trends[0].canGenerate &&
+            {trends?.[0]?.canGenerate === false &&
               " Writing posts about them is turned off, so this list is for reading."}
           </p>
         </div>

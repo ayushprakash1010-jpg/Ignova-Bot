@@ -55,7 +55,7 @@ export function ConfirmPostOutcome({
           size="sm"
           onClick={() => settle(true)}
           disabled={busy !== null}
-          className="h-7 gap-1 text-xs bg-emerald-600 hover:bg-emerald-500 text-white"
+          className="h-7 gap-1 text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
         >
           {busy === "yes" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
           Yes, it&apos;s live

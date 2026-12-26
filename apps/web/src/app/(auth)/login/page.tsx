@@ -84,7 +84,7 @@ export default function LoginPage({
           <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
             {IGNOVA_BRAND.name}
           </h2>
-          <p className="text-xs text-orange-600 dark:text-orange-400 uppercase tracking-widest font-semibold">
+          <p className="text-xs text-orange-700 dark:text-orange-400 uppercase tracking-widest font-semibold">
             {IGNOVA_BRAND.subTagline}
           </p>
         </div>
@@ -141,7 +141,7 @@ export default function LoginPage({
           <button
             type="submit"
             disabled={loading}
-            className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-md shadow-sm text-sm font-semibold text-white bg-orange-600 hover:bg-orange-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500 focus:ring-offset-white dark:focus:ring-offset-[#0c1b33] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-md shadow-sm text-sm font-semibold text-white bg-orange-700 hover:bg-orange-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500 focus:ring-offset-white dark:focus:ring-offset-[#0c1b33] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? "Signing in..." : "Sign in"}
           </button>

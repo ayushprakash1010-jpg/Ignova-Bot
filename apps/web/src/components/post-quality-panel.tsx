@@ -76,7 +76,7 @@ export function PostQualityPanel({
               {reviewScore(review)} / 100
             </span>
           ) : (
-            <span className="font-normal text-slate-500 dark:text-slate-400">
+            <span className="font-normal text-slate-600 dark:text-slate-400">
               not done for this text
             </span>
           )}
@@ -93,7 +93,7 @@ export function PostQualityPanel({
             {isReviewing ? (
               <Loader2 className="w-3 h-3 animate-spin" />
             ) : (
-              <Sparkles className="w-3 h-3 text-orange-600 dark:text-orange-400" />
+              <Sparkles className="w-3 h-3 text-orange-700 dark:text-orange-400" />
             )}
             {isReviewing ? "Reviewing…" : reviewLabel}
           </Button>
@@ -101,7 +101,7 @@ export function PostQualityPanel({
       </div>
 
       {isOutdated && quality && (
-        <p className="text-slate-500 dark:text-slate-400">
+        <p className="text-slate-600 dark:text-slate-400">
           You have edited the text since these checks.
         </p>
       )}
@@ -111,7 +111,7 @@ export function PostQualityPanel({
           <dl className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
             {CRITERIA.map(([key, label]) => (
               <div key={key} className="flex gap-1">
-                <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
+                <dt className="text-slate-600 dark:text-slate-400">{label}</dt>
                 <dd className="font-semibold">{review[key]}/5</dd>
               </div>
             ))}
