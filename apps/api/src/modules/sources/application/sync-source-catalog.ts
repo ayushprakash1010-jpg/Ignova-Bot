@@ -12,6 +12,12 @@ export interface CatalogSyncResult {
   paused: string[];
 }
 
+interface CatalogSync {
+  changes: CatalogSyncResult;
+  /** Ids of active sources whose last crawl was of another address. */
+  movedIds: string[];
+}
+
 /** The columns the catalogue decides. Status and crawl frequency are the admin's. */
 function catalogColumns({
   name,
@@ -56,8 +62,9 @@ function configOf(row: Source): Prisma.JsonObject {
  */
 export async function syncSourceCatalog(
   prisma: Pick<PrismaClient, 'source'>,
-): Promise<CatalogSyncResult> {
-  const result: CatalogSyncResult = { added: [], updated: [], paused: [] };
+): Promise<CatalogSync> {
+  const changes: CatalogSyncResult = { added: [], updated: [], paused: [] };
+  const movedIds: string[] = [];
   const rows = await prisma.source.findMany();
   const find = ({ name, url }: { name: string; url: string }) =>
     rows.find((row) => row.url === url) ??
@@ -68,17 +75,19 @@ export async function syncSourceCatalog(
     const row = find(entry);
     if (!row) {
       await prisma.source.create({ data: { ...columns, type: 'RSS' } });
-      result.added.push(entry.name);
+      changes.added.push(entry.name);
     } else if (differs(row, columns)) {
+      const moved = row.url !== entry.url;
       await prisma.source.update({
         where: { id: row.id },
         data: {
           ...columns,
           // Past failures were about the old address.
-          ...(row.url === entry.url ? {} : { errorCount: 0, lastError: null }),
+          ...(moved ? { errorCount: 0, lastError: null } : {}),
         },
       });
-      result.updated.push(entry.name);
+      changes.updated.push(entry.name);
+      if (moved && row.status === 'ACTIVE') movedIds.push(row.id);
     }
   }
 
@@ -93,8 +102,8 @@ export async function syncSourceCatalog(
         config: { ...configOf(row), retiredReason: retired.reason },
       },
     });
-    if (row.status === 'ACTIVE') result.paused.push(row.name);
+    if (row.status === 'ACTIVE') changes.paused.push(row.name);
   }
 
-  return result;
+  return { changes, movedIds };
 }

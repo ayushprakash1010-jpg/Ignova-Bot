@@ -168,7 +168,7 @@ async function main() {
 
   // 3. Curated Industrial, Industry 4.0, IIoT, Lean, Six Sigma & Leadership Sources
   // The list lives in src/modules/sources/domain/source-catalog.ts.
-  const sources = await syncSourceCatalog(prisma);
+  const { changes: sources } = await syncSourceCatalog(prisma);
   console.log(
     `Sources: ${sources.added.length} added, ${sources.updated.length} updated, ${sources.paused.length} paused.`,
   );

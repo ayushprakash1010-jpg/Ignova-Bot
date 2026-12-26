@@ -7,7 +7,8 @@ import { googleNewsSearchUrl, storyWindowDays } from './news-search';
  * it here rather than in either of them.
  *
  * Open a new feed in a browser first: many sites that show one in public refuse
- * automated reading. Every feed below returned valid XML on 25 December 2026.
+ * automated reading, and some refuse only Render's servers. Every feed below
+ * returned valid XML on 25 or 26 December 2026.
  */
 export interface CatalogSource {
   /** Matches an existing row even after its URL changes, so avoid renaming. */
@@ -53,8 +54,11 @@ export const SOURCE_CATALOG: readonly CatalogSource[] = [
     trustScore: 9.2,
   },
   {
+    // Through Google News: its own feed refuses Render with HTTP 403.
     name: 'ET Auto — Components',
-    url: 'https://auto.economictimes.indiatimes.com/rss/auto-components',
+    url: search('site:auto.economictimes.indiatimes.com/news/auto-components', [
+      'MANUFACTURING_IN_INDIA',
+    ]),
     category: 'NEWS',
     tags: ['MANUFACTURING_IN_INDIA'],
     trustScore: 9,
