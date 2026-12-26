@@ -10,7 +10,7 @@ import { usesExternalCron } from '../../../common/utils/runtime-mode';
 import { IST_TIME_ZONE, lastDueAt } from '../../../common/utils/ist-time';
 
 export type CrawlTrigger =
-  'SCHEDULED' | 'MANUAL' | 'EXTERNAL_CRON' | 'CATCH_UP';
+  'SCHEDULED' | 'MANUAL' | 'EXTERNAL_CRON' | 'CATCH_UP' | 'NEW_ADDRESS';
 
 const HOUR_MS = 60 * 60 * 1000;
 const SCHEDULER_PREFIX = 'crawl-scheduled-';
@@ -99,11 +99,18 @@ export class CrawlSchedulerService implements OnApplicationBootstrap {
     trigger: CrawlTrigger = 'EXTERNAL_CRON',
   ): Promise<number> {
     const sources = await this.findCrawlableSources();
-    for (const source of sources) {
-      await this.enqueueCrawl(source.id, trigger);
-    }
-    this.logger.log(`Enqueued ${sources.length} active sources via ${trigger}`);
+    await this.enqueueSources(
+      sources.map(({ id }) => id),
+      trigger,
+    );
     return sources.length;
+  }
+
+  /** Queues one crawl for each of these sources. */
+  async enqueueSources(ids: string[], trigger: CrawlTrigger): Promise<void> {
+    if (ids.length === 0) return;
+    for (const id of ids) await this.enqueueCrawl(id, trigger);
+    this.logger.log(`Enqueued ${ids.length} sources via ${trigger}`);
   }
 
   /** Makes the schedules in Redis match the active sources in the database. */

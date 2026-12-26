@@ -10,11 +10,15 @@ export class SyncCatalogUseCase {
     private readonly crawlScheduler: CrawlSchedulerService,
   ) {}
 
-  /** Updates the recommended sources, then reads the new ones straight away. */
+  /**
+   * Updates the recommended sources, then reads the new ones and the ones with
+   * a new address straight away instead of at the next scheduled crawl.
+   */
   async execute(): Promise<CatalogSyncResult> {
-    const result = await syncSourceCatalog(this.prisma);
+    const { changes, movedIds } = await syncSourceCatalog(this.prisma);
     await this.crawlScheduler.syncAllSchedules();
     await this.crawlScheduler.enqueueMissedCrawls();
-    return result;
+    await this.crawlScheduler.enqueueSources(movedIds, 'NEW_ADDRESS');
+    return changes;
   }
 }

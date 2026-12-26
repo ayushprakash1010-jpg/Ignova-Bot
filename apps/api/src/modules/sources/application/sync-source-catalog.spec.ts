@@ -48,11 +48,12 @@ describe('syncSourceCatalog', () => {
 
   it('adds missing feeds, corrects existing ones and pauses retired ones', async () => {
     const table = seededEarlier();
-    const result = await sync(table);
+    const { changes, movedIds } = await sync(table);
 
-    expect(result.added).toHaveLength(SOURCE_CATALOG.length - 1);
-    expect(result.updated).toEqual([moved.name]);
-    expect(result.paused).toEqual([retired.name]);
+    expect(changes.added).toHaveLength(SOURCE_CATALOG.length - 1);
+    expect(changes.updated).toEqual([moved.name]);
+    expect(changes.paused).toEqual([retired.name]);
+    expect(movedIds).toEqual([]); // it is paused
     expect(byId(table, 'moved')).toMatchObject({
       url: moved.url,
       trustScore: moved.trustScore,
@@ -89,9 +90,19 @@ describe('syncSourceCatalog', () => {
     await sync(table);
 
     await expect(sync(table)).resolves.toEqual({
-      added: [],
-      updated: [],
-      paused: [],
+      changes: { added: [], updated: [], paused: [] },
+      movedIds: [],
     });
+  });
+
+  it('names the active sources with a new address, not other changes', async () => {
+    const row = { type: 'RSS', status: 'ACTIVE' };
+    const [first, second] = SOURCE_CATALOG;
+    const table = sourceTable([
+      { ...first, ...row, id: 'moved', url: 'https://old.example/feed' },
+      { ...second, ...row, id: 'rescored', trustScore: 1 },
+    ]);
+
+    expect((await sync(table)).movedIds).toEqual(['moved']);
   });
 });

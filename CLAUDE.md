@@ -62,7 +62,7 @@ Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_
 
 ### LLM and prompts
 
-- `LlmService` (`modules/llm`) uses Gemini by default. OpenAI is used only when `PREFERRED_LLM_PROVIDER=openai` and a real key is set, and it falls back to Gemini on errors. Embeddings always use Gemini. Playbooks are researched without a search model: `PlaybookResearchService` copies passages from stored articles and Google News results and checks each one against the article. Structured output is validated with **zod** schemas (`generateStructured(prompt, schema)`). Models come from `GEMINI_MODEL_FAST` / `GEMINI_MODEL_SMART`.
+- `LlmService` (`modules/llm`) uses Gemini by default. OpenAI is used only when `PREFERRED_LLM_PROVIDER=openai` and a real key is set, and it falls back to Gemini on errors. Embeddings always use Gemini. Playbooks are researched without a search model: `PlaybookResearchService` copies passages from stored articles and Google News results and checks each one against the article. Many sites and Google itself refuse Render at times: `ArticleExtractorService` returns the reason in `failure`, and the research moves on to its other candidates and logs a count per reason. Structured output is validated with **zod** schemas (`generateStructured(prompt, schema)`). Models come from `GEMINI_MODEL_FAST` / `GEMINI_MODEL_SMART`.
 - Prompts are versioned TS template functions in `modules/prompts/templates/**`, registered by key in `prompts/infrastructure/prompt-registry.ts`. To add or modify a prompt, add a new version file and register it there. Run untrusted article text through `common/utils/prompt-sanitizer.ts`.
 
 ### Runtime config and conventions
@@ -71,6 +71,7 @@ Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_
 - Global `ValidationPipe` has `whitelist` and `forbidNonWhitelisted`, so DTOs must declare every accepted field with class-validator decorators. `common/dto/request-dtos.spec.ts` fails when an endpoint takes a body or query without a DTO.
 - `ResponseTransformInterceptor` wraps responses as `{ data, ... }`. Paginated responses that already have `{ data, meta }` pass through unchanged. On the web side, the axios response interceptor already returns `response.data`, which is that envelope, so callers read `.data` from it once.
 - Auth: JWT access/refresh via Passport, with `JwtAuthGuard` + `RolesGuard` and the `@CurrentUser()` / `@Roles()` decorators. Revoked tokens are stored in the DB. OAuth tokens (LinkedIn) are encrypted at rest with `OAUTH_TOKEN_ENCRYPTION_KEY` (`common/encryption`).
+- Text from feeds and pages goes through `common/utils/decode-entities.ts` where it enters, so titles are stored without codes such as `&#039;`. `HtmlCodeCleanupService` corrects older rows at startup.
 - Outbound reads of user-supplied URLs, feeds and article pages must use `SsrfGuardService.fetch`, which also checks every redirect.
 - CORS (`common/http/cors.ts`) allows the web app, `FRONTEND_URL`, localhost:3000 and the comma-separated `CORS_ORIGINS`.
 - Bull Board is mounted at `/admin/queues` behind basic auth.
