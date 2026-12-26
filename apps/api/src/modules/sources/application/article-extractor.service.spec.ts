@@ -19,6 +19,7 @@ describe('ArticleExtractorService URL safety', () => {
       .spyOn(SsrfGuardService.prototype as any, 'resolve')
       .mockResolvedValue(['93.184.216.34']);
     extractor = new ArticleExtractorService(new SsrfGuardService());
+    (extractor as any).retryDelayMs = 0;
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -92,6 +93,77 @@ describe('ArticleExtractorService URL safety', () => {
 
     expect(result.resolvedUrl).toBe('https://publisher.example/india-plant');
     expect(result.fullText).toContain('Indian manufacturing plant expansion');
+    expect(result.failure).toBeUndefined();
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('tries a link again when Google News keeps back the address', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(new Response('', { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(
+          '<div data-n-a-sg="sig1" data-n-a-ts="12345" data-n-a-id="CBMiTest"></div>',
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          `[["wrb.fr","Fbv4je","[\\"garturlres\\",\\"https://publisher.example/plant\\",1]"]]`,
+        ),
+      );
+
+    await expect(
+      extractor.extractFromUrl('https://news.google.com/rss/articles/CBMiTest'),
+    ).resolves.toMatchObject({
+      resolvedUrl: 'https://publisher.example/plant',
+      fullText: 'Hello',
+    });
+  });
+
+  it('says that Google News did not give the address, and opens nothing else', async () => {
+    fetchSpy.mockImplementation(() => {
+      const blocked = new Response('', { status: 429 });
+      Object.defineProperty(blocked, 'url', {
+        value: 'https://www.google.com/sorry/index',
+      });
+      return Promise.resolve(blocked);
+    });
+    const url = 'https://news.google.com/rss/articles/CBMiTest';
+
+    await expect(extractor.extractFromUrl(url)).resolves.toEqual({
+      resolvedUrl: url,
+      failure: { at: 'google', reason: 'HTTP 429' },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [() => new Response('', { status: 403 }), 'HTTP 403'],
+    [
+      () =>
+        new Response('%PDF', {
+          headers: { 'content-type': 'application/pdf' },
+        }),
+      'not a web page',
+    ],
+    [
+      () =>
+        new Response('<html><body></body></html>', {
+          headers: { 'content-type': 'text/html' },
+        }),
+      'no readable text',
+    ],
+    [
+      () => {
+        throw new DOMException('late', 'TimeoutError');
+      },
+      'no answer in time',
+    ],
+  ])('says why a page gave no text (%#)', async (answer, reason) => {
+    fetchSpy.mockImplementation(async () => answer());
+
+    const page = await extractor.extractFromUrl('https://publisher.example/x');
+
+    expect(page.fullText).toBeUndefined();
+    expect(page.failure).toEqual({ at: 'publisher', reason });
   });
 });
