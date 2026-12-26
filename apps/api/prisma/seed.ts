@@ -2,6 +2,7 @@ import { PrismaClient, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { PLAYBOOK_CATALOG } from '../src/modules/content/domain/playbook-catalog';
+import { syncSourceCatalog } from '../src/modules/sources/application/sync-source-catalog';
 
 const prisma = new PrismaClient();
 
@@ -76,6 +77,11 @@ async function main() {
       key: 'config.max_daily_cluster_drafts',
       value: '2',
       description: 'Max cluster drafts generated per IST day',
+    },
+    {
+      key: 'config.playbooks_per_day',
+      value: '2',
+      description: 'Playbook drafts written each morning',
     },
     {
       key: 'config.tier1_override_score',
@@ -161,191 +167,11 @@ async function main() {
   }
 
   // 3. Curated Industrial, Industry 4.0, IIoT, Lean, Six Sigma & Leadership Sources
-  const initialSources = [
-    {
-      name: 'Economic Times — Industry & Manufacturing',
-      url: 'https://economictimes.indiatimes.com/industry/rssfeeds/13352306.cms',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 9.2,
-      authorityScore: 9.2,
-      compositeScore: 9.2,
-      status: 'ACTIVE',
-      tags: ['MANUFACTURING_IN_INDIA', 'INDUSTRY_4_0'],
-    },
-    {
-      name: 'Business Standard — Industry',
-      url: 'https://news.google.com/rss/search?q=site:business-standard.com+India+manufacturing+factory+PLI+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 9.0,
-      authorityScore: 9.0,
-      compositeScore: 9.0,
-      status: 'ACTIVE',
-      tags: ['MANUFACTURING_IN_INDIA'],
-    },
-    {
-      name: 'Mint (Livemint) — Industry',
-      url: 'https://www.livemint.com/rss/industry',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 9.0,
-      authorityScore: 9.0,
-      compositeScore: 9.0,
-      status: 'ACTIVE',
-      tags: ['MANUFACTURING_IN_INDIA', 'INDUSTRY_4_0'],
-    },
-    {
-      name: 'The Hindu BusinessLine — Companies',
-      url: 'https://www.thehindubusinessline.com/companies/?service=rss',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.8,
-      authorityScore: 8.8,
-      compositeScore: 8.8,
-      status: 'ACTIVE',
-      tags: ['MANUFACTURING_IN_INDIA'],
-    },
-    {
-      name: 'Make in India & PLI Manufacturing — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Make+in+India%22+OR+%22PLI+scheme%22+OR+%22new+manufacturing+plant%22+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.5,
-      authorityScore: 8.5,
-      compositeScore: 8.5,
-      status: 'ACTIVE',
-      tags: ['MANUFACTURING_IN_INDIA'],
-    },
-    {
-      name: 'Industry 4.0 & Smart Factory India — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Industry+4.0%22+OR+%22smart+factory%22+OR+%22digital+twin%22+manufacturing+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.5,
-      authorityScore: 8.5,
-      compositeScore: 8.5,
-      status: 'ACTIVE',
-      tags: ['INDUSTRY_4_0'],
-    },
-    {
-      name: 'WEF Lighthouse & Factory Automation — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Global+Lighthouse+Network%22+OR+%22smart+manufacturing%22+robotics+plant+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'RESEARCH',
-      crawlFrequency: 'DAILY',
-      trustScore: 9.0,
-      authorityScore: 9.0,
-      compositeScore: 9.0,
-      status: 'ACTIVE',
-      tags: ['INDUSTRY_4_0'],
-    },
-    {
-      name: 'Industrial IoT & Predictive Maintenance — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Industrial+IoT%22+OR+%22IIoT%22+OR+%22predictive+maintenance%22+manufacturing+plant+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.5,
-      authorityScore: 8.5,
-      compositeScore: 8.5,
-      status: 'ACTIVE',
-      tags: ['IOT_IMPLEMENTATION'],
-    },
-    {
-      name: 'Plant OEE, PLC & SCADA Telemetry — GNews',
-      url: 'https://news.google.com/rss/search?q=%22OEE%22+OR+%22SCADA%22+OR+%22edge+computing%22+manufacturing+factory+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.2,
-      authorityScore: 8.2,
-      compositeScore: 8.2,
-      status: 'ACTIVE',
-      tags: ['IOT_IMPLEMENTATION'],
-    },
-    {
-      name: 'Lean Enterprise Institute (LEI)',
-      url: 'https://www.lean.org/feed/',
-      type: 'RSS',
-      category: 'RESEARCH',
-      crawlFrequency: 'DAILY',
-      trustScore: 9.2,
-      authorityScore: 9.2,
-      compositeScore: 9.2,
-      status: 'ACTIVE',
-      tags: ['LEAN_MANUFACTURING', 'BUILDING_LEADERS'],
-    },
-    {
-      name: 'Lean Manufacturing & Kaizen — GNews',
-      url: 'https://news.google.com/rss/search?q=%22lean+manufacturing%22+OR+%22kaizen%22+OR+%22value+stream+mapping%22+factory+productivity+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.0,
-      authorityScore: 8.0,
-      compositeScore: 8.0,
-      status: 'ACTIVE',
-      tags: ['LEAN_MANUFACTURING'],
-    },
-    {
-      name: 'Six Sigma & Zero Defect Quality — GNews',
-      url: 'https://news.google.com/rss/search?q=%22Six+Sigma%22+OR+%22DMAIC%22+OR+%22zero+defect%22+manufacturing+quality+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.0,
-      authorityScore: 8.0,
-      compositeScore: 8.0,
-      status: 'ACTIVE',
-      tags: ['SIX_SIGMA'],
-    },
-    {
-      name: 'Industrial Leadership & Skilling India — GNews',
-      url: 'https://news.google.com/rss/search?q=manufacturing+leadership+OR+%22shop+floor%22+supervisors+OR+industrial+upskilling+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'NEWS',
-      crawlFrequency: 'DAILY',
-      trustScore: 8.2,
-      authorityScore: 8.2,
-      compositeScore: 8.2,
-      status: 'ACTIVE',
-      tags: ['BUILDING_LEADERS'],
-    },
-    {
-      name: 'Consulting Operations Insights — GNews',
-      url: 'https://news.google.com/rss/search?q=(McKinsey+OR+BCG+OR+Bain+OR+Deloitte)+manufacturing+operations+India+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
-      type: 'RSS',
-      category: 'RESEARCH',
-      crawlFrequency: 'DAILY',
-      trustScore: 9.2,
-      authorityScore: 9.2,
-      compositeScore: 9.2,
-      status: 'ACTIVE',
-      tags: ['MANUFACTURING_IN_INDIA', 'INDUSTRY_4_0', 'BUILDING_LEADERS'],
-    },
-  ];
-
-  for (const src of initialSources) {
-    const existing = await prisma.source.findFirst({
-      where: { OR: [{ url: src.url }, { name: src.name }] },
-    });
-    if (existing) {
-      await prisma.source.update({
-        where: { id: existing.id },
-        data: { url: src.url, tags: src.tags },
-      });
-    } else {
-      await prisma.source.create({ data: src as any });
-    }
-  }
-  console.log('Initial Ignova sources seeded.');
+  // The list lives in src/modules/sources/domain/source-catalog.ts.
+  const sources = await syncSourceCatalog(prisma);
+  console.log(
+    `Sources: ${sources.added.length} added, ${sources.updated.length} updated, ${sources.paused.length} paused.`,
+  );
 
   // 4. Default Ignova Brand Voice
   const existingBrandVoice = await prisma.brandVoice.findFirst({
@@ -362,7 +188,7 @@ async function main() {
           'Connect machinery/technology choices directly to people capability, standard work, and P&L impact.',
           'Anchor insights in measurable operational metrics (OEE, scrap %, cycle time, MTBF, changeover time, DPMO, capex).',
           'Avoid consultant buzzwords and generic AI phrases; speak like a seasoned plant transformation advisor.',
-          'Keep LinkedIn posts crisp and mobile-first: short 1-2 line paragraphs, sharp opening hook under 210 characters, and an actionable closing question.',
+          'Keep LinkedIn posts crisp and mobile-first: one or two short sentences per paragraph and a specific opening line.',
         ],
         isDefault: true,
       },

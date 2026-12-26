@@ -1,8 +1,11 @@
+import { createServer } from 'http';
+import { AddressInfo } from 'net';
 import {
   BufferPublisherService,
   interpretWebhookResponse,
   toLinkedInPostUrl,
 } from './buffer-publisher.service';
+import { UnknownOutcomeError } from '../domain/send-errors';
 
 const ORG_ID = '145446950';
 const COMPANY_POSTS_URL = `https://www.linkedin.com/company/${ORG_ID}/posts/`;
@@ -105,7 +108,7 @@ describe('BufferPublisherService.publishToLinkedInCompanyPage', () => {
     ).rejects.toThrow('Company Page webhook not configured');
   });
 
-  it('keeps the original payload fields and adds the new ones', async () => {
+  it('sends exactly the fields the Make.com scenario expects', async () => {
     const fetchMock = mockFetch(200, '{"postUrn":"urn:li:share:1"}');
 
     const result = await service.publishToLinkedInCompanyPage({
@@ -123,18 +126,18 @@ describe('BufferPublisherService.publishToLinkedInCompanyPage', () => {
     });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://hook.eu2.make.com/abc');
-    expect(JSON.parse(init.body)).toEqual(
-      expect.objectContaining({
-        content: 'Post body',
-        imageUrl: 'https://img.example/cover.png',
-        carouselPdfUrl: null,
-        organizationId: ORG_ID,
-        source: 'ignova-bot',
-        mediaType: 'IMAGE',
-        title: 'Plant expansion',
-        scheduledPostId: 'post-1',
-      }),
-    );
+    // Not objectContaining: a renamed or extra field could break the scenario.
+    expect(JSON.parse(init.body)).toEqual({
+      content: 'Post body',
+      imageUrl: 'https://img.example/cover.png',
+      carouselPdfUrl: null,
+      organizationId: ORG_ID,
+      source: 'ignova-bot',
+      timestamp: expect.any(String),
+      mediaType: 'IMAGE',
+      title: 'Plant expansion',
+      scheduledPostId: 'post-1',
+    });
   });
 
   it('returns an unconfirmed result when Make only replies "Accepted"', async () => {
@@ -156,13 +159,35 @@ describe('BufferPublisherService.publishToLinkedInCompanyPage', () => {
     ).rejects.toThrow('Token expired');
   });
 
-  it('explains that a timeout may still have published the post', async () => {
+  const failure = () =>
+    service.publishToLinkedInCompanyPage({ content: 'Post' }).catch((e) => e);
+
+  it('says a timeout may still have published the post', async () => {
     const timeout = Object.assign(new Error('aborted'), {
       name: 'TimeoutError',
     });
     global.fetch = jest.fn().mockRejectedValue(timeout) as any;
-    await expect(
-      service.publishToLinkedInCompanyPage({ content: 'Post' }),
-    ).rejects.toThrow('check the IGNOVA Company Page before retrying');
+
+    const error = await failure();
+
+    expect(error).toBeInstanceOf(UnknownOutcomeError);
+    expect(error.message).toContain('check LinkedIn before sending it again');
+  });
+
+  // Real sockets: what `fetch` reports is not something to guess at.
+  it('tells a dropped connection from one that was never made', async () => {
+    const server = createServer((req) => req.socket.destroy());
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    env.COMPANY_PAGE_WEBHOOK_URL = `http://127.0.0.1:${port}/hook`;
+
+    expect(await failure()).toBeInstanceOf(UnknownOutcomeError);
+
+    await new Promise((done) => server.close(done));
+    const refused = await failure();
+    expect(refused).not.toBeInstanceOf(UnknownOutcomeError);
+    expect(refused.message).toBe(
+      'Could not reach Make.com (ECONNREFUSED). Nothing was sent.',
+    );
   });
 });

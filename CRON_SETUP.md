@@ -1,19 +1,44 @@
-# Ignova Bot — $0 External Cronjob Setup (`cron-job.org`)
+# Ignova Bot — Scheduled Jobs
 
-Because **Render Free** spins down after 15 minutes of inactivity and **Upstash Redis Free** counts every command, set `USE_EXTERNAL_CRON=true` in Render and configure these **$0 jobs** on [cron-job.org](https://cron-job.org):
+`USE_EXTERNAL_CRON` on Render decides who starts the jobs. Use one mode, not a mix: with `true`, a job that is missing on cron-job.org never runs.
+
+| `USE_EXTERNAL_CRON` | Who starts the jobs | What cron-job.org needs                                     |
+| :------------------ | :------------------ | :---------------------------------------------------------- |
+| `false`             | The API itself      | One keep-alive: `GET /health/dependencies` every 10 minutes |
+| `true`              | cron-job.org        | Every job in the [table below](#external-mode-cron-joborg)  |
+
+## Internal mode (`false`)
+
+| Job              | Time (IST)                                   |
+| :--------------- | :------------------------------------------- |
+| Feed crawl       | 05:30 daily (Sundays for the weekly sources) |
+| AI News Hunter   | 08:45 daily                                  |
+| Playbook writer  | 09:00 daily                                  |
+| Publisher        | Every minute                                 |
+| Cluster & trends | Every 30 minutes, and once a day             |
+
+Render Free sleeps after 15 minutes without a request, and a sleeping API starts nothing. The keep-alive prevents that. If the API was down at a job's time anyway, it catches up on the crawl, the hunter and the playbooks when it starts again.
+
+## Did it run?
+
+The dashboard lists failed jobs, stuck queues and feeds that can't be read. The same list is at `GET /api/v1/system/status` for signed-in users. `/health/dependencies` always answers `200`, so a failing job never stops the keep-alive.
+
+## External mode (cron-job.org)
+
+Set `USE_EXTERNAL_CRON=true` in Render and configure these **$0 jobs** on [cron-job.org](https://cron-job.org):
 
 > Replace `https://YOUR-IGNOVA-API.onrender.com` with your Render service URL and `<CRON_SECRET>` with your generated `CRON_SECRET` env value.
 
-## Recommended Schedule (IST / `Asia/Kolkata`)
+### Recommended schedule (IST / `Asia/Kolkata`)
 
-| Job                  | Schedule (IST)                          | Method & URL                                      | Header                         | Purpose                                                                                        |
-| :------------------- | :-------------------------------------- | :------------------------------------------------ | :----------------------------- | :--------------------------------------------------------------------------------------------- |
-| **Wake Render**      | 2 mins before Hunter, Playbooks & Crawl | `GET /health`                                     | None                           | Wakes Render Free container cleanly                                                            |
-| **AI News Hunter**   | Daily `08:30 AM IST`                    | `POST /api/v1/internal/cron/hunter`               | `X-Cron-Secret: <CRON_SECRET>` | Scrapes & analyzes 6-topic news + case studies                                                 |
-| **Playbook Engine**  | Daily `09:15 AM IST`                    | `POST /api/v1/internal/cron/playbooks`            | `X-Cron-Secret: <CRON_SECRET>` | Generates an evergreen playbook for whichever of the 6 topics has gone longest without a draft |
-| **RSS Feed Crawl**   | Daily `10:00 AM` & `04:00 PM IST`       | `POST /api/v1/internal/cron/crawl`                | `X-Cron-Secret: <CRON_SECRET>` | Polls curated RSS feeds                                                                        |
-| **Cluster & Trends** | Daily `10:30 PM IST`                    | `POST /api/v1/internal/cron/clusters` & `/trends` | `X-Cron-Secret: <CRON_SECRET>` | Synthesizes multi-source clusters & trends                                                     |
-| **Publisher Tick**   | Every 15 mins (`08:00–21:00 IST`)       | `POST /api/v1/internal/cron/publish`              | `X-Cron-Secret: <CRON_SECRET>` | Checks Postgres first (0 Redis calls when empty); publishes due posts                          |
+| Job                  | Schedule (IST)                          | Method & URL                                      | Header                         | Purpose                                                                                  |
+| :------------------- | :-------------------------------------- | :------------------------------------------------ | :----------------------------- | :--------------------------------------------------------------------------------------- |
+| **Wake Render**      | 2 mins before Hunter, Playbooks & Crawl | `GET /health`                                     | None                           | Wakes Render Free container cleanly                                                      |
+| **AI News Hunter**   | Daily `08:30 AM IST`                    | `POST /api/v1/internal/cron/hunter`               | `X-Cron-Secret: <CRON_SECRET>` | Scrapes & analyzes 6-topic news + case studies                                           |
+| **Playbook Engine**  | Daily `09:15 AM IST`                    | `POST /api/v1/internal/cron/playbooks`            | `X-Cron-Secret: <CRON_SECRET>` | Writes 2 playbooks (`config.playbooks_per_day`) for the topics that need drafts the most |
+| **RSS Feed Crawl**   | Daily `10:00 AM` & `04:00 PM IST`       | `POST /api/v1/internal/cron/crawl`                | `X-Cron-Secret: <CRON_SECRET>` | Polls curated RSS feeds                                                                  |
+| **Cluster & Trends** | Daily `10:30 PM IST`                    | `POST /api/v1/internal/cron/clusters` & `/trends` | `X-Cron-Secret: <CRON_SECRET>` | Synthesizes multi-source clusters & trends                                               |
+| **Publisher Tick**   | Every 15 mins (`08:00–21:00 IST`)       | `POST /api/v1/internal/cron/publish`              | `X-Cron-Secret: <CRON_SECRET>` | Checks Postgres first (0 Redis calls when empty); publishes due posts                    |
 
 ### Notes
 

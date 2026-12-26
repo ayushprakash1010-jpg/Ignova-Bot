@@ -25,14 +25,19 @@ import { toast } from "sonner";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { formatWhen, localDateKey, toLocalInputValue } from "@/lib/datetime";
+import {
+  isUnconfirmed,
+  PostOutcome,
+  PostStatus,
+  PUBLISH_POLL_MS,
+} from "@/lib/scheduled-post";
+import { ConfirmPostOutcome } from "@/components/confirm-post-outcome";
 
-type PostStatus = "QUEUED" | "PUBLISHED" | "FAILED" | "CANCELED";
 type StatusFilter = "ALL" | "QUEUED" | "PUBLISHED" | "FAILED";
 
-interface CalendarPost {
+interface CalendarPost extends PostOutcome {
   id: string;
   draftId: string;
-  status: PostStatus;
   scheduledFor: string;
   scheduleRationale?: string | null;
   publishedUrl?: string | null;
@@ -60,6 +65,11 @@ const STATUS_STYLES: Record<PostStatus, { label: string; className: string }> =
       className:
         "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
     },
+    PUBLISHING: {
+      label: "Being sent",
+      className:
+        "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30",
+    },
     PUBLISHED: {
       label: "Published",
       className:
@@ -76,6 +86,12 @@ const STATUS_STYLES: Record<PostStatus, { label: string; className: string }> =
         "bg-slate-100 text-slate-600 border-slate-200 dark:bg-zinc-500/15 dark:text-zinc-300 dark:border-zinc-500/30",
     },
   };
+
+const UNCONFIRMED_STYLE = {
+  label: "Not confirmed",
+  className:
+    "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
+};
 
 /**
  * Where the reschedule picker starts: the post's time if it is still ahead,
@@ -107,7 +123,7 @@ export default function CalendarPage() {
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
   // The post with a request in flight, so its buttons can't be double-clicked.
   const [busyId, setBusyId] = useState<string | null>(null);
-  // Set after "Retry now" to fetch the outcome once the publish run is done.
+  // Set after "Retry now", until the post shows up as being sent.
   const [refreshSoon, setRefreshSoon] = useState(false);
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
@@ -130,14 +146,17 @@ export default function CalendarPage() {
     void load();
   }, [load]);
 
+  // While a post is being sent, look every few seconds how it ended. Each
+  // look replaces `posts`, which starts the next one.
   useEffect(() => {
-    if (!refreshSoon) return;
+    const isSending = posts.some((post) => post.status === "PUBLISHING");
+    if (!refreshSoon && !isSending) return;
     const timer = window.setTimeout(() => {
       setRefreshSoon(false);
       void load(false);
-    }, 8000);
+    }, PUBLISH_POLL_MS);
     return () => window.clearTimeout(timer);
-  }, [refreshSoon, load]);
+  }, [refreshSoon, posts, load]);
 
   const handleCancel = async (post: CalendarPost) => {
     if (
@@ -212,6 +231,11 @@ export default function CalendarPage() {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const handleSettled = async (live: boolean) => {
+    await load(false);
+    if (!live) setRefreshSoon(true);
   };
 
   const counts = {
@@ -322,7 +346,7 @@ export default function CalendarPage() {
             {counts.FAILED === 1
               ? "1 post failed to publish."
               : `${counts.FAILED} posts failed to publish.`}{" "}
-            Retry, reschedule or cancel them.
+            Open {counts.FAILED === 1 ? "it" : "them"} to see what to do.
           </span>
           <Button
             size="sm"
@@ -389,20 +413,23 @@ export default function CalendarPage() {
                 </h3>
                 <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {dayPosts.map((post) => {
-                    const status = STATUS_STYLES[post.status];
+                    const unconfirmed = isUnconfirmed(post);
+                    const status = unconfirmed
+                      ? UNCONFIRMED_STYLE
+                      : STATUS_STYLES[post.status];
                     const channel =
                       CHANNELS[post.publishingChannel ?? ""] ?? null;
                     const ChannelIcon = channel?.icon;
                     const busy = busyId === post.id;
-                    const editable =
-                      post.status === "QUEUED" || post.status === "FAILED";
+                    const failed = post.status === "FAILED" && !unconfirmed;
+                    const editable = post.status === "QUEUED" || failed;
                     const preview = post.draft?.versions?.[0]?.content?.trim();
 
                     return (
                       <Card
                         key={post.id}
                         className={
-                          post.status === "FAILED"
+                          failed
                             ? "border-rose-300 dark:border-rose-500/50"
                             : "shadow-xs dark:shadow-none"
                         }
@@ -468,7 +495,20 @@ export default function CalendarPage() {
                             )}
                           </div>
 
-                          {post.status === "FAILED" && (
+                          {unconfirmed && (
+                            <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 p-3 text-xs dark:text-amber-100 space-y-2">
+                              <p className="break-words">
+                                {post.errorMessage ||
+                                  "It was sent, but Make.com didn't say whether LinkedIn published it."}
+                              </p>
+                              <ConfirmPostOutcome
+                                postId={post.id}
+                                onSettled={handleSettled}
+                              />
+                            </div>
+                          )}
+
+                          {failed && (
                             <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 p-3 text-xs dark:text-rose-100 space-y-2">
                               <p className="flex items-center gap-1.5 font-semibold">
                                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -530,9 +570,7 @@ export default function CalendarPage() {
                                   className="flex-1 gap-1 bg-blue-600 hover:bg-blue-700 text-white font-medium"
                                 >
                                   <Check className="w-3.5 h-3.5" />
-                                  {post.status === "FAILED"
-                                    ? "Queue again"
-                                    : "Confirm"}
+                                  {failed ? "Queue again" : "Confirm"}
                                 </Button>
                                 <Button
                                   size="sm"

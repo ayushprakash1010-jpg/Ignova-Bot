@@ -7,6 +7,7 @@ import { ContentController } from './presentation/content.controller';
 import { OriginalContentCron } from './application/original-content.cron';
 import { DraftQualityService } from './application/draft-quality.service';
 import { DraftWriterService } from './application/draft-writer.service';
+import { InfographicService } from './application/infographic.service';
 import { StyleExamplesService } from './application/style-examples.service';
 import { PostVarietyService } from './application/post-variety.service';
 import { SourcesModule } from '../sources/sources.module';
@@ -19,12 +20,13 @@ import { SourcesModule } from '../sources/sources.module';
     StyleExamplesService,
     PostVarietyService,
     DraftWriterService,
+    InfographicService,
     ContentRepository,
     ContentGenerationProcessor,
     ClusterGenerationProcessor,
     TrendGenerationProcessor,
     OriginalContentCron,
   ],
-  exports: [ContentRepository, OriginalContentCron, DraftQualityService],
+  exports: [ContentRepository, OriginalContentCron],
 })
 export class ContentModule {}

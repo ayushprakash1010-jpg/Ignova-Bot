@@ -7,13 +7,18 @@ import {
 } from '@nestjs/common';
 import { Observable, throwError, TimeoutError } from 'rxjs';
 import { catchError, timeout } from 'rxjs/operators';
+import { REQUEST_TIMEOUT_KEY } from '../decorators/request-timeout.decorator';
+
+const DEFAULT_TIMEOUT_MS = 30000;
 
 @Injectable()
 export class TimeoutInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-    // 30 second timeout as requested in Sprint 11
+    const limit: number =
+      Reflect.getMetadata(REQUEST_TIMEOUT_KEY, context.getHandler()) ??
+      DEFAULT_TIMEOUT_MS;
     return next.handle().pipe(
-      timeout(30000),
+      timeout(limit),
       catchError((err) => {
         if (err instanceof TimeoutError) {
           return throwError(() => new RequestTimeoutException());

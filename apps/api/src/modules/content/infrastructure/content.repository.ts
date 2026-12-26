@@ -1,102 +1,83 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { ArticleTopic, Prisma } from '@prisma/client';
+import { PostQuality, reviewScore } from '@ignova/shared-types';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { ArticleTopic } from '@prisma/client';
-import { DraftQualityService } from '../application/draft-quality.service';
+import type { WrittenDrafts } from '../application/draft-writer.service';
+import { countFixes } from '../domain/post-checks';
+
+export type DraftDetail = Awaited<ReturnType<ContentRepository['findById']>>;
+
+/** The columns that hold a version's quality. */
+function qualityColumns(quality: PostQuality) {
+  return {
+    qualityScore: quality.review ? reviewScore(quality.review) : null,
+    scoreBreakdown: quality as unknown as Prisma.InputJsonValue,
+  };
+}
+
+/** Index of the post to show first: fewest serious problems, then best score. */
+function bestVariant(variants: WrittenDrafts['variants']): number {
+  const rank = ({ quality }: WrittenDrafts['variants'][number]) =>
+    (quality.review ? reviewScore(quality.review) : 0) -
+    countFixes(quality.issues) * 1000;
+  return variants.reduce(
+    (best, variant, i) => (rank(variant) > rank(variants[best]) ? i : best),
+    0,
+  );
+}
 
 @Injectable()
 export class ContentRepository {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly qualityService: DraftQualityService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  async createDraftWithVersions(data: {
+  /** Saves what the writer produced, with the best post selected. */
+  async createDraftWithVersions({
+    written,
+    ...source
+  }: {
+    written: WrittenDrafts;
+    sourceType: 'ARTICLE' | 'CLUSTER' | 'TREND' | 'PLAYBOOK' | 'CUSTOM';
     articleId?: string;
     clusterId?: string;
     trendId?: string;
     topicId?: string;
-    brandVoiceId?: string;
-    targetPlatform: string;
-    sourceType?: string;
-    topicKey?: ArticleTopic;
-    versions: Array<string | { content: string; archetype?: string }>;
-    promptKey?: string;
-    promptVersion?: string;
-    /** Source material, so the quality score can flag numbers not found in it. */
-    sourceText?: string;
   }) {
-    const defaultArchetypes = [
-      'Executive Brief',
-      'Framework & Playbook',
-      'Shopfloor Contrarian',
-    ];
-    const normalized = (data.versions || [])
-      .map((item, idx) => {
-        if (typeof item === 'string') {
-          return {
-            content: item,
-            archetype: defaultArchetypes[idx] || `v${idx + 1}`,
-          };
-        }
-        return {
-          content: item.content,
-          archetype: item.archetype || defaultArchetypes[idx] || `v${idx + 1}`,
-        };
-      })
-      .filter((v) => v.content && v.content.trim().length > 0);
-
-    if (normalized.length === 0) {
-      throw new Error(
-        'Cannot create a ContentDraft without at least one valid version.',
-      );
+    const { variants } = written;
+    if (variants.length === 0) {
+      throw new Error('Cannot create a draft without at least one post.');
     }
-
-    const scoredVersions = normalized.map((item, idx) => {
-      const breakdown = this.qualityService.score(item.content, {
-        sourceText: data.sourceText,
-      });
-      return {
-        versionNumber: idx + 1,
-        content: item.content,
-        promptKey: data.promptKey,
-        promptVersion: data.promptVersion,
-        generatedBy: item.archetype,
-        qualityScore: breakdown.totalScore,
-        scoreBreakdown: breakdown as any,
-      };
-    });
 
     const created = await this.prisma.contentDraft.create({
       data: {
-        articleId: data.articleId,
-        clusterId: data.clusterId,
-        trendId: data.trendId,
-        topicId: data.topicId,
-        brandVoiceId: data.brandVoiceId,
-        targetPlatform: data.targetPlatform,
-        sourceType: data.sourceType || 'ARTICLE',
-        topicKey: data.topicKey,
-        currentVersion: scoredVersions.length,
+        ...source,
+        brandVoiceId: written.brandVoiceId,
+        targetPlatform: 'LINKEDIN',
+        topicKey: written.topicKey,
+        sourceNotes: written.factText || null,
+        coverHeadline: written.coverHeadline,
+        currentVersion: variants.length,
         versions: {
-          create: scoredVersions,
+          create: variants.map(({ archetype, content, quality }, i) => ({
+            versionNumber: i + 1,
+            content,
+            promptKey: written.promptKey,
+            promptVersion: written.promptVersion,
+            generatedBy: archetype,
+            ...qualityColumns(quality),
+          })),
         },
       },
-      include: { versions: { orderBy: { versionNumber: 'desc' } } },
+      include: { versions: true },
     });
 
-    // Default selectedVersionId to the highest-scoring variant
-    const best = [...created.versions].sort(
-      (a, b) => (b.qualityScore ?? 0) - (a.qualityScore ?? 0),
-    )[0];
-    if (best) {
-      return this.prisma.contentDraft.update({
-        where: { id: created.id },
-        data: { selectedVersionId: best.id },
-        include: { versions: { orderBy: { versionNumber: 'desc' } } },
-      });
-    }
-
-    return created;
+    const best = created.versions.find(
+      (version) => version.versionNumber === bestVariant(variants) + 1,
+    );
+    return this.prisma.contentDraft.update({
+      where: { id: created.id },
+      data: { selectedVersionId: best?.id },
+      include: { versions: { orderBy: { versionNumber: 'desc' } } },
+    });
   }
 
   async findMany(params: {
@@ -126,6 +107,8 @@ export class ContentRepository {
       skip,
       take,
       orderBy: { createdAt: 'desc' },
+      // Long, and only the studio needs it.
+      omit: { sourceNotes: true },
       include: {
         article: {
           include: {
@@ -164,6 +147,7 @@ export class ContentRepository {
             publishedUrl: true,
             errorMessage: true,
             publishingChannel: true,
+            publishConfirmed: true,
           },
         },
       },
@@ -218,47 +202,53 @@ export class ContentRepository {
     });
   }
 
-  /** Source text of the article or cluster behind a draft, used by the number check. */
-  sourceTextFor(draft: Awaited<ReturnType<ContentRepository['findById']>>) {
-    const parts: Array<string | null | undefined> = [
-      draft.article?.title,
-      draft.article?.analysis?.summary,
-      draft.article?.rawText,
-      draft.cluster?.synthesisText,
-      ...(draft.cluster?.articles || []).map((a) => a.analysis?.summary),
-    ];
-    return parts
-      .filter((p): p is string => !!p && p.trim() !== '')
+  /**
+   * What a draft was written from, to check edits against. Drafts saved before
+   * the notes were kept fall back to their article or story.
+   */
+  sourceTextFor(draft: DraftDetail): string {
+    if (draft.sourceNotes) return draft.sourceNotes;
+    const articles = draft.article
+      ? [draft.article]
+      : (draft.cluster?.articles ?? []);
+    return articles
+      .flatMap((article) => [article.title, article.rawText])
+      .filter((part) => part?.trim())
       .join('\n\n');
   }
 
-  async addVersion(draftId: string, content: string, generatedBy = 'USER') {
-    const draft = await this.findById(draftId);
-    const nextVersion = (draft.versions[0]?.versionNumber || 0) + 1;
-    const breakdown = this.qualityService.score(content, {
-      sourceText: this.sourceTextFor(draft),
-    });
+  async addVersion(
+    draft: DraftDetail,
+    version: { content: string; generatedBy: string; quality: PostQuality },
+  ) {
+    const versionNumber = (draft.versions[0]?.versionNumber || 0) + 1;
 
-    return this.prisma.$transaction(async (tx: any) => {
-      const createdVersion = await tx.contentVersion.create({
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.contentVersion.create({
         data: {
-          draftId,
-          versionNumber: nextVersion,
-          content,
-          generatedBy,
-          qualityScore: breakdown.totalScore,
-          scoreBreakdown: breakdown as any,
+          draftId: draft.id,
+          versionNumber,
+          content: version.content,
+          generatedBy: version.generatedBy,
+          ...qualityColumns(version.quality),
         },
       });
 
       return tx.contentDraft.update({
-        where: { id: draftId },
+        where: { id: draft.id },
         data: {
-          currentVersion: nextVersion,
-          selectedVersionId: createdVersion.id,
+          currentVersion: versionNumber,
+          selectedVersionId: created.id,
         },
         include: { versions: { orderBy: { versionNumber: 'desc' } } },
       });
+    });
+  }
+
+  async saveQuality(versionId: string, quality: PostQuality) {
+    await this.prisma.contentVersion.update({
+      where: { id: versionId },
+      data: qualityColumns(quality),
     });
   }
 }

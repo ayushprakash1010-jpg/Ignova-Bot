@@ -8,6 +8,7 @@ import {
   Body,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   UseGuards,
   Logger,
 } from '@nestjs/common';
@@ -15,11 +16,12 @@ import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { CalendarIntelligenceService } from '../../calendar-intelligence/application/calendar-intelligence.service';
 import { BufferPublisherService } from '../application/buffer-publisher.service';
 import { PublisherCron } from '../application/publisher.cron';
+import { ConfirmOutcomeDto } from '../application/dtos/confirm-outcome.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { UserRole } from '@ignova/shared-types';
-import { Prisma } from '@prisma/client';
+import { Prisma, ScheduledPost } from '@prisma/client';
 
 type PublishingChannel = 'personal' | 'buffer';
 const PUBLISHING_CHANNELS: PublishingChannel[] = ['personal', 'buffer'];
@@ -79,7 +81,6 @@ export class SchedulerController {
 
     const draft = await this.prisma.contentDraft.findUnique({
       where: { id: dto.draftId },
-      include: { article: true },
     });
     if (!draft) throw new NotFoundException('Draft not found');
     if (draft.status !== 'APPROVED')
@@ -92,7 +93,7 @@ export class SchedulerController {
     const existing = await this.prisma.scheduledPost.findUnique({
       where: { draftId: dto.draftId },
     });
-    if (existing?.status === 'QUEUED') {
+    if (existing?.status === 'QUEUED' || existing?.status === 'PUBLISHING') {
       throw new BadRequestException(
         'This draft is already scheduled. Reschedule it from the Calendar.',
       );
@@ -100,6 +101,7 @@ export class SchedulerController {
     if (existing?.status === 'PUBLISHED') {
       throw new BadRequestException('This draft has already been published.');
     }
+    if (existing) this.assertOutcomeKnown(existing);
 
     let slot: Date;
     let rationale = 'User-selected manual time';
@@ -114,13 +116,9 @@ export class SchedulerController {
       recommendedSlot = rec.slot;
     }
 
-    const inferredMediaType =
-      dto.mediaType ||
-      (draft.carouselPdfUrl
-        ? 'CAROUSEL_PDF'
-        : draft.customImageUrl || draft.article?.imageUrl
-          ? 'IMAGE'
-          : 'NONE');
+    // Every post goes out with a picture: the chosen one, else the cover.
+    const mediaType =
+      dto.mediaType || (draft.carouselPdfUrl ? 'CAROUSEL_PDF' : 'IMAGE');
 
     const data = {
       scheduledFor: slot,
@@ -128,16 +126,14 @@ export class SchedulerController {
       scheduleRationale: rationale,
       status: 'QUEUED' as const,
       publishingChannel: channel,
-      mediaType: inferredMediaType,
+      mediaType,
       publishedUrl: null,
+      publishConfirmed: null,
       errorMessage: null,
     };
 
     const scheduled = existing
-      ? await this.prisma.scheduledPost.update({
-          where: { id: existing.id },
-          data,
-        })
+      ? await this.updateIfUnchanged(existing, data)
       : await this.prisma.scheduledPost.create({
           data: { draftId: dto.draftId, ...data },
         });
@@ -159,13 +155,14 @@ export class SchedulerController {
   ) {
     const post = await this.prisma.scheduledPost.findUnique({ where: { id } });
     if (!post) throw new NotFoundException('Scheduled post not found');
-    if (post.status === 'PUBLISHED' || post.status === 'CANCELED') {
+    if (post.status !== 'QUEUED' && post.status !== 'FAILED') {
       throw new BadRequestException(
         'Only queued or failed posts can be rescheduled.',
       );
     }
+    this.assertOutcomeKnown(post);
 
-    const data: Prisma.ScheduledPostUpdateInput = {
+    const data: Prisma.ScheduledPostUpdateManyMutationInput = {
       scheduledFor: this.parseDate(dto?.scheduledFor),
     };
     if (dto?.publishingChannel) {
@@ -177,7 +174,7 @@ export class SchedulerController {
       data.errorMessage = null;
     }
 
-    return this.prisma.scheduledPost.update({ where: { id }, data });
+    return this.updateIfUnchanged(post, data);
   }
 
   /**
@@ -195,31 +192,69 @@ export class SchedulerController {
     if (post.status !== 'FAILED') {
       throw new BadRequestException('Only failed posts can be retried.');
     }
+    this.assertOutcomeKnown(post);
 
     const channel = await this.resolveChannel(
       dto?.publishingChannel ?? (post.publishingChannel as PublishingChannel),
     );
 
-    const updated = await this.prisma.scheduledPost.update({
-      where: { id },
-      data: {
-        status: 'QUEUED',
-        errorMessage: null,
-        scheduledFor: new Date(),
-        publishingChannel: channel,
-      },
+    const updated = await this.updateIfUnchanged(post, {
+      status: 'QUEUED',
+      errorMessage: null,
+      scheduledFor: new Date(),
+      publishingChannel: channel,
     });
     await this.prisma.contentDraft.update({
       where: { id: post.draftId },
       data: { status: 'SCHEDULED' },
     });
 
-    // Publish now instead of waiting for the next cron tick. The publisher
-    // guards against overlapping runs, so this is safe alongside the cron.
+    // Publish now instead of waiting for the next cron tick. A run claims each
+    // post first, so this is safe alongside the cron.
     void this.publisherCron.publishDuePosts().catch((err) => {
       this.logger.error(`Retry publish run failed: ${err?.message}`);
     });
 
+    return updated;
+  }
+
+  /**
+   * Settles a post whose outcome isn't known, after someone looked on LinkedIn:
+   * it is live, or it isn't and can be sent again.
+   */
+  @Post(':id/confirm')
+  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  async confirmOutcome(
+    @Param('id') id: string,
+    @Body() { live }: ConfirmOutcomeDto,
+  ) {
+    const post = await this.prisma.scheduledPost.findUnique({ where: { id } });
+    if (!post) throw new NotFoundException('Scheduled post not found');
+    if (
+      post.publishConfirmed !== false ||
+      (post.status !== 'PUBLISHED' && post.status !== 'FAILED')
+    ) {
+      throw new BadRequestException(
+        'There is nothing to confirm: the outcome of this post is known.',
+      );
+    }
+
+    const updated = await this.updateIfUnchanged(
+      post,
+      live
+        ? { status: 'PUBLISHED', publishConfirmed: true, errorMessage: null }
+        : {
+            status: 'FAILED',
+            publishConfirmed: null,
+            publishedUrl: null,
+            errorMessage:
+              'Someone checked and the post is not on LinkedIn. It can be sent again.',
+          },
+    );
+    await this.prisma.contentDraft.update({
+      where: { id: post.draftId },
+      data: { status: live ? 'PUBLISHED' : 'SCHEDULED' },
+    });
     return updated;
   }
 
@@ -229,20 +264,21 @@ export class SchedulerController {
     const scheduled = await this.prisma.scheduledPost.findUnique({
       where: { id },
     });
-    if (scheduled) {
+    if (scheduled && scheduled.status !== 'CANCELED') {
       if (scheduled.status === 'PUBLISHED') {
         throw new BadRequestException('Published posts cannot be cancelled.');
       }
-      if (scheduled.status !== 'CANCELED') {
-        await this.prisma.contentDraft.update({
-          where: { id: scheduled.draftId },
-          data: { status: 'APPROVED' }, // revert to approved
-        });
-        await this.prisma.scheduledPost.update({
-          where: { id },
-          data: { status: 'CANCELED' },
-        });
+      if (scheduled.status === 'PUBLISHING') {
+        throw new BadRequestException(
+          'This post is being published right now, so it can no longer be cancelled.',
+        );
       }
+      this.assertOutcomeKnown(scheduled);
+      await this.updateIfUnchanged(scheduled, { status: 'CANCELED' });
+      await this.prisma.contentDraft.update({
+        where: { id: scheduled.draftId },
+        data: { status: 'APPROVED' }, // revert to approved
+      });
     }
     return { success: true };
   }
@@ -255,7 +291,9 @@ export class SchedulerController {
   @Get('calendar')
   async getCalendarView() {
     const posts = await this.prisma.scheduledPost.findMany({
-      where: { status: { in: ['QUEUED', 'PUBLISHED', 'FAILED'] } },
+      where: {
+        status: { in: ['QUEUED', 'PUBLISHING', 'PUBLISHED', 'FAILED'] },
+      },
       include: {
         draft: {
           include: {
@@ -285,6 +323,38 @@ export class SchedulerController {
     });
 
     return calendar;
+  }
+
+  /** A failed send that may have gone through must not be repeated blindly. */
+  private assertOutcomeKnown(post: ScheduledPost): void {
+    if (post.status === 'FAILED' && post.publishConfirmed === false) {
+      throw new ConflictException(
+        'This post may already be on LinkedIn. Check the page, then say in the Calendar whether it is there.',
+      );
+    }
+  }
+
+  /**
+   * Updates a post only if its status is still the one just read. Otherwise a
+   * second click could put a post that is being sent back in the queue, and it
+   * would be published twice.
+   */
+  private async updateIfUnchanged(
+    post: ScheduledPost,
+    data: Prisma.ScheduledPostUpdateManyMutationInput,
+  ): Promise<ScheduledPost> {
+    const { count } = await this.prisma.scheduledPost.updateMany({
+      where: { id: post.id, status: post.status },
+      data,
+    });
+    if (count === 0) {
+      throw new ConflictException(
+        'This post has just changed. Reload the page to see its new status.',
+      );
+    }
+    return this.prisma.scheduledPost.findUniqueOrThrow({
+      where: { id: post.id },
+    });
   }
 
   private parseDate(value?: string): Date {

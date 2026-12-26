@@ -25,6 +25,7 @@ import { CalendarIntelligenceModule } from './modules/calendar-intelligence/cale
 import { SchedulerModule } from './modules/scheduler/scheduler.module';
 import { EncryptionModule } from './common/encryption/encryption.module';
 import { InternalCronModule } from './modules/internal-cron/internal-cron.module';
+import { JobRunsModule } from './modules/job-runs/job-runs.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { InternalCronModule } from './modules/internal-cron/internal-cron.module
     FeatureFlagsModule,
     AnalyticsModule,
     QueueModule,
+    JobRunsModule,
     SourcesModule,
     ArticlesModule,
     LlmModule,

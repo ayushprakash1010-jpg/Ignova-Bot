@@ -1,45 +1,71 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { WebAdapter } from './web.adapter';
+import { Logger } from '@nestjs/common';
 import { SsrfGuardService } from '../../../../common/security/ssrf-guard.service';
-import { BadRequestException } from '@nestjs/common';
+import { WebAdapter } from './web.adapter';
+
+const page = (title: string) => `<html><head><title>${title}</title>
+  <meta property="og:site_name" content="Plant Weekly"></head>
+  <body><nav>Menu</nav><article>${title} in   detail.</article></body></html>`;
 
 describe('WebAdapter', () => {
-  let adapter: WebAdapter;
-  let ssrfGuard: SsrfGuardService;
+  const adapter = new WebAdapter(new SsrfGuardService());
+  const fetchMock = jest.fn();
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [WebAdapter, SsrfGuardService],
-    }).compile();
-
-    adapter = module.get<WebAdapter>(WebAdapter);
-    ssrfGuard = module.get<SsrfGuardService>(SsrfGuardService);
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    fetchMock.mockReset();
+    jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
   });
+  afterEach(() => jest.restoreAllMocks());
 
-  it('should be defined', () => {
-    expect(adapter).toBeDefined();
-  });
-
-  it('should call SSRF guard before fetching', async () => {
-    const spy = jest
-      .spyOn(ssrfGuard, 'assertSafeUrl')
-      .mockImplementation(() => {
-        throw new BadRequestException('SSRF');
-      });
+  it('reads the title, publisher and article text, without the menus', async () => {
+    fetchMock.mockResolvedValue(new Response(page('Kaizen')));
 
     await expect(
-      adapter.fetch({ url: 'http://169.254.169.254/' }),
-    ).rejects.toThrow(BadRequestException);
-    expect(spy).toHaveBeenCalledWith('http://169.254.169.254/');
+      adapter.fetch({ url: 'https://site.example/kaizen' }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        title: 'Kaizen',
+        publisher: 'Plant Weekly',
+        rawText: 'Kaizen in detail.',
+      }),
+    ]);
   });
 
-  it('should return non-empty text for a real static URL', async () => {
-    const result = await adapter.fetch({ url: 'https://example.com/' });
-    expect(Array.isArray(result)).toBe(true);
-    if (result.length > 0) {
-      expect(result[0]).toHaveProperty('title');
-      expect(result[0]).toHaveProperty('rawText');
-      expect(result[0].rawText?.length).toBeGreaterThan(0);
-    }
+  it('refuses private addresses without contacting them', async () => {
+    await expect(
+      adapter.fetch({ url: 'http://169.254.169.254/' }),
+    ).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('index page', () => {
+    const index = {
+      url: 'https://site.example/',
+      config: { isIndexPage: true, linkSelector: 'a.story' },
+    };
+    const links = new Response(
+      '<a class="story" href="/one">1</a><a class="story" href="/two">2</a>',
+    );
+
+    it('skips a page that fails and keeps the rest', async () => {
+      fetchMock
+        .mockResolvedValueOnce(links.clone())
+        .mockResolvedValueOnce(new Response('', { status: 500 }))
+        .mockResolvedValueOnce(new Response(page('Two')));
+
+      const articles = await adapter.fetch(index);
+      expect(articles.map(({ title }) => title)).toEqual(['Two']);
+    });
+
+    it('fails when none of its pages can be read', async () => {
+      fetchMock
+        .mockResolvedValueOnce(links.clone())
+        .mockResolvedValue(new Response('', { status: 403 }));
+
+      await expect(adapter.fetch(index)).rejects.toThrow(
+        'None of its pages could be read. The site refuses automated reading (HTTP 403)',
+      );
+    });
   });
 });

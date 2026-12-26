@@ -1,7 +1,53 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
+import { getToken, type JWT } from "next-auth/jwt";
 import CredentialsProvider from "next-auth/providers/credentials";
 import LinkedIn from "next-auth/providers/linkedin";
-import apiClient from "./src/lib/api/api-client";
+import { headers } from "next/headers";
+import { NextResponse } from "next/server";
+import {
+  connectLinkedIn,
+  logIn,
+  renewIfDue,
+  type ApiSession,
+  type LinkedInAccount,
+  type LoginFailure,
+} from "./src/lib/auth/api-session";
+
+/** The session cookie's content: the library's own fields plus ours. */
+type SessionToken = JWT & Partial<ApiSession>;
+
+/** Tells the login page why a sign-in failed. */
+class LoginError extends CredentialsSignin {
+  constructor(public code: LoginFailure) {
+    super();
+  }
+}
+
+/** The session of the person who is connecting LinkedIn. */
+async function currentToken(): Promise<SessionToken | null> {
+  const req = { headers: await headers() };
+  const secret = process.env.AUTH_SECRET;
+  // The cookie has another name on https than on a local http address.
+  return (
+    (await getToken({ req, secret, secureCookie: true })) ??
+    (await getToken({ req, secret, secureCookie: false }))
+  );
+}
+
+/**
+ * Connecting LinkedIn adds a connection to the session that is already there.
+ * A LinkedIn account on its own never signs anyone in.
+ */
+async function linkLinkedIn(
+  account: LinkedInAccount,
+): Promise<SessionToken | null> {
+  const token = await currentToken();
+  const session = token && (await renewIfDue(token));
+  if (session && !(await connectLinkedIn(session, account))) {
+    console.error("The API did not store the LinkedIn connection");
+  }
+  return session;
+}
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   secret: process.env.AUTH_SECRET,
@@ -12,35 +58,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) return null;
-        try {
-          // This calls the NestJS API
-          const res = await apiClient.post("/auth/login", {
-            email: credentials.email,
-            password: credentials.password,
-          });
-
-          if (res.data?.accessToken) {
-            // Fetch profile
-            const profileRes = await apiClient.get("/auth/me", {
-              headers: { Authorization: `Bearer ${res.data.accessToken}` },
-            });
-
-            return {
-              id: profileRes.data?.id,
-              name: profileRes.data?.name,
-              email: profileRes.data?.email,
-              role: profileRes.data?.role,
-              accessToken: res.data.accessToken,
-            };
-          }
-
-          return null;
-        } catch (_e) {
-          console.error("Authorize Error:", _e);
-          return null;
+      async authorize({ email, password }) {
+        if (typeof email !== "string" || typeof password !== "string") {
+          throw new LoginError("invalid");
         }
+        const result = await logIn(email, password);
+        if (result.failure) throw new LoginError(result.failure);
+        return result.user;
       },
     }),
     LinkedIn({
@@ -54,83 +78,30 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     }),
   ],
   callbacks: {
+    /** Runs at sign-in and whenever the session is read. Null ends the session. */
     async jwt({ token, user, account }) {
-      if (user && (user as { accessToken?: string }).accessToken) {
-        token.accessToken = (user as { accessToken?: string }).accessToken;
-        token.role = (user as { role?: string }).role;
+      if (account?.provider === "linkedin") return linkLinkedIn(account);
+      if (user) {
+        const { accessToken, refreshToken, role } = user;
+        return { ...token, accessToken, refreshToken, role };
       }
-
-      if (account && account.provider === "linkedin") {
-        try {
-          // FIX: NextAuth v5 clears the JWT when starting a new OAuth flow without a database.
-          // We must manually extract our existing NestJS accessToken from the previous cookie!
-          let existingAccessToken = token.accessToken;
-          let existingRole = token.role;
-
-          if (!existingAccessToken) {
-            const { cookies } = await import("next/headers");
-            const { decode } = await import("next-auth/jwt");
-            const cookieStore = await cookies();
-            const sessionToken =
-              cookieStore.get("authjs.session-token")?.value ||
-              cookieStore.get("__Secure-authjs.session-token")?.value ||
-              cookieStore.get("next-auth.session-token")?.value ||
-              cookieStore.get("__Secure-next-auth.session-token")?.value;
-
-            if (sessionToken && process.env.AUTH_SECRET) {
-              // Determine the exact cookie name that was found to use as the salt
-              const cookieName = cookieStore.has(
-                "__Secure-authjs.session-token",
-              )
-                ? "__Secure-authjs.session-token"
-                : cookieStore.has("authjs.session-token")
-                  ? "authjs.session-token"
-                  : cookieStore.has("__Secure-next-auth.session-token")
-                    ? "__Secure-next-auth.session-token"
-                    : "next-auth.session-token";
-
-              const decoded = await decode({
-                token: sessionToken,
-                secret: process.env.AUTH_SECRET,
-                salt: cookieName,
-              });
-              if (decoded?.accessToken) {
-                existingAccessToken = decoded.accessToken;
-                existingRole = decoded.role;
-
-                // Preserve them in the NEW token NextAuth is creating
-                token.accessToken = existingAccessToken;
-                token.role = existingRole;
-              }
-            }
-          }
-
-          // Sync the LinkedIn token with our NestJS backend
-          await apiClient.post(
-            "/auth/oauth-connect",
-            {
-              provider: "linkedin",
-              providerAccountId: account.providerAccountId,
-              accessToken: account.access_token,
-              expiresAt: account.expires_at,
-            },
-            {
-              headers: { Authorization: `Bearer ${existingAccessToken}` },
-            },
-          );
-        } catch (e) {
-          console.error("Failed to link LinkedIn account to backend:", e);
-        }
-      }
-
-      return token;
+      return renewIfDue(token as SessionToken);
     },
-    async session({ session, token }) {
-      (session as { accessToken?: unknown }).accessToken = token.accessToken;
-      if (session.user) {
-        (session.user as { role?: unknown }).role = token.role;
-      }
-      return session;
+    session({ session, token }) {
+      const { accessToken, role } = token as JWT & ApiSession;
+      return { ...session, accessToken, user: { ...session.user, role } };
+    },
+    /** Guards the pages that `src/middleware.ts` matches. */
+    authorized({ request, auth: session }) {
+      if (session) return true;
+      const { pathname, search } = request.nextUrl;
+      const login = new URL("/login", request.nextUrl);
+      login.searchParams.set("callbackUrl", `${pathname}${search}`);
+      const wasSignedIn = request.cookies
+        .getAll()
+        .some(({ name }) => name.includes("authjs.session-token"));
+      if (wasSignedIn) login.searchParams.set("reason", "expired");
+      return NextResponse.redirect(login);
     },
   },
   pages: {

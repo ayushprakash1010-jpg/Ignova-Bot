@@ -1,26 +1,61 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { TokenEncryptionService } from '../../../common/encryption/token-encryption.service';
+import { webBaseUrl } from '../../../common/utils/cover-url';
+import { usesExternalCron } from '../../../common/utils/runtime-mode';
 import { ConfigService } from '@nestjs/config';
-import Redis from 'ioredis';
-import { BufferPublisherService } from './buffer-publisher.service';
+import { postImageUrl } from '../../content/domain/cover';
+import { JobRunService } from '../../job-runs/application/job-run.service';
+import {
+  BufferPublisherService,
+  CompanyPagePublishResult,
+} from './buffer-publisher.service';
+import {
+  CHECK_PAGE_FIRST,
+  UnknownOutcomeError,
+  sendError,
+} from '../domain/send-errors';
 import { IGNOVA_BRAND } from '@ignova/shared-types';
 
 /**
- * Upper bound for one publish cycle. The lock is released as soon as the cycle
- * finishes; the TTL only matters if the process dies mid-cycle. It must exceed
- * the Make.com webhook timeout so a slow cycle can't be overlapped.
+ * A post still marked PUBLISHING after this long was cut off by a restart.
+ * Must exceed the slowest send; the Make.com webhook alone may take 2 minutes.
  */
-const PUBLISH_LOCK_TTL_MS = 10 * 60 * 1000;
+const INTERRUPTED_AFTER_MS = 10 * 60 * 1000;
 
+const DUE_POST_INCLUDE = {
+  draft: {
+    include: {
+      versions: { orderBy: { versionNumber: 'desc' } },
+      article: { select: { title: true } },
+      topic: { select: { name: true } },
+      cluster: { select: { theme: true } },
+      trend: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.ScheduledPostInclude;
+
+type DuePost = Prisma.ScheduledPostGetPayload<{
+  include: typeof DUE_POST_INCLUDE;
+}>;
+
+/** `url` is null when LinkedIn took the post but returned no id. */
+type SentPost = Omit<CompanyPagePublishResult, 'url'> & { url: string | null };
+
+/**
+ * Publishes due posts, each at most once.
+ *
+ * A run first claims a post by moving it from QUEUED to PUBLISHING. Only one
+ * run can win that, however many are going at the same time. A claimed post is
+ * never sent again without a person: if the outcome is unknown, it is marked
+ * FAILED with `publishConfirmed: false`, and an editor says whether it is live.
+ */
 @Injectable()
 export class PublisherCron {
   private readonly logger = new Logger(PublisherCron.name);
-  private redis: Redis;
-  /** In-process guard so overlapping ticks never publish the same post twice. */
-  private isRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -28,197 +63,169 @@ export class PublisherCron {
     private readonly encryption: TokenEncryptionService,
     private readonly configService: ConfigService,
     private readonly bufferPublisher: BufferPublisherService,
-  ) {
-    this.redis = new Redis(
-      this.configService.get<string>('REDIS_URL') || 'redis://localhost:6379',
-      { maxRetriesPerRequest: 2, enableReadyCheck: false },
-    );
-  }
+    private readonly jobRuns: JobRunService,
+  ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
   async handleCron() {
-    if (this.configService.get<string>('USE_EXTERNAL_CRON') === 'true') {
-      return;
-    }
-    await this.publishDuePosts();
+    if (usesExternalCron(this.configService)) return;
+    await this.jobRuns.run(
+      'publish',
+      'SCHEDULED',
+      () => this.publishDuePosts(),
+      { isIdle: ({ processed }) => processed === 0 },
+    );
   }
 
-  /**
-   * Postgres-first due check: avoids burning Upstash Redis commands when 0 posts are due.
-   */
+  /** Safe to call at any time, also while another run is busy. */
   async publishDuePosts(): Promise<{ processed: number; published: number }> {
-    if (this.isRunning) {
-      this.logger.warn(
-        'Publisher run already in progress; skipping overlapping tick.',
-      );
-      return { processed: 0, published: 0 };
-    }
-
-    this.isRunning = true;
-    try {
-      return await this.runPublishCycle();
-    } finally {
-      this.isRunning = false;
-    }
-  }
-
-  private async runPublishCycle(): Promise<{
-    processed: number;
-    published: number;
-  }> {
     const now = new Date();
-    const readyPosts = await this.prisma.scheduledPost.findMany({
+    const posts = await this.prisma.scheduledPost.findMany({
       where: {
-        status: 'QUEUED',
-        scheduledFor: { lte: now },
+        OR: [
+          { status: 'QUEUED', scheduledFor: { lte: now } },
+          {
+            status: 'PUBLISHING',
+            publishStartedAt: {
+              lt: new Date(now.getTime() - INTERRUPTED_AFTER_MS),
+            },
+          },
+        ],
       },
       orderBy: { scheduledFor: 'asc' },
-      include: {
-        draft: {
-          include: {
-            versions: { orderBy: { versionNumber: 'desc' } },
-            article: { select: { title: true } },
-            topic: { select: { name: true } },
-          },
-        },
-      },
+      include: DUE_POST_INCLUDE,
     });
 
-    if (readyPosts.length === 0) {
-      return { processed: 0, published: 0 };
+    let published = 0;
+    for (const post of posts) {
+      if (post.status === 'PUBLISHING') {
+        await this.flagInterrupted(post);
+      } else if (await this.publish(post)) {
+        published++;
+      }
     }
+    return { processed: posts.length, published };
+  }
 
-    const lockKey = 'cron:publisher:lock';
-    let lockAcquired = false;
-    try {
-      const acquired = await this.redis.set(
-        lockKey,
-        'locked',
-        'PX',
-        PUBLISH_LOCK_TTL_MS,
-        'NX',
+  private async publish(post: DuePost): Promise<boolean> {
+    if (!(await this.claim(post.id))) {
+      this.logger.log(
+        `Skipping post ${post.id}: another run has it, or it was cancelled or moved.`,
       );
-      if (!acquired) {
-        this.logger.warn('Publisher lock held; skipping duplicate tick.');
-        return { processed: 0, published: 0 };
-      }
-      lockAcquired = true;
-    } catch (redisErr: any) {
-      this.logger.warn(`Redis lock check skipped: ${redisErr.message}`);
+      return false;
     }
 
-    let publishedCount = 0;
-
+    this.logger.log(`Publishing post ${post.id} (Draft: ${post.draftId})`);
+    let sent: SentPost;
     try {
-      for (const post of readyPosts) {
-        // The post may have been cancelled or rescheduled since the batch query.
-        const current = await this.prisma.scheduledPost.findUnique({
-          where: { id: post.id },
-          select: { status: true, scheduledFor: true },
-        });
-        if (
-          !current ||
-          current.status !== 'QUEUED' ||
-          current.scheduledFor > new Date()
-        ) {
-          this.logger.log(
-            `Skipping post ${post.id}: no longer due (status ${current?.status ?? 'deleted'}).`,
-          );
-          continue;
-        }
-
-        this.logger.log(`Publishing post ${post.id} (Draft: ${post.draftId})`);
-        try {
-          const chosenVersion =
-            post.draft.versions.find(
-              (v) => v.id === post.draft.selectedVersionId,
-            ) || post.draft.versions[0];
-          const postContent = chosenVersion?.content || '';
-          if (!postContent) {
-            throw new Error('Draft has no publishable text content.');
-          }
-
-          if (post.draft.targetPlatform !== 'LINKEDIN') {
-            throw new Error(
-              `Publishing to ${post.draft.targetPlatform} is not supported yet.`,
-            );
-          }
-
-          const frontendUrl =
-            this.configService.get<string>('FRONTEND_URL') ||
-            'https://ignova-bot.vercel.app';
-          const fallbackTitle =
-            post.draft.article?.title ||
-            post.draft.topic?.name ||
-            IGNOVA_BRAND.subTagline;
-
-          // An image made or uploaded in the editor, else the IGNOVA cover with
-          // the pillar's stock visual. The news site's own photo is never
-          // posted: it belongs to the publisher or its photo agency.
-          const topicParam = post.draft.topicKey
-            ? `&topic=${encodeURIComponent(post.draft.topicKey)}`
-            : '';
-          const resolvedImageUrl =
-            post.draft.customImageUrl ||
-            `${frontendUrl}/api/og?title=${encodeURIComponent(fallbackTitle)}&source=${encodeURIComponent(IGNOVA_BRAND.name)}${topicParam}`;
-          const carouselPdfUrl = post.draft.carouselPdfUrl || null;
-
-          let publishedUrl: string | null;
-          if (post.publishingChannel === 'buffer') {
-            const result =
-              await this.bufferPublisher.publishToLinkedInCompanyPage({
-                content: postContent,
-                imageUrl: resolvedImageUrl,
-                carouselPdfUrl,
-                mediaType: post.mediaType,
-                title: fallbackTitle,
-                scheduledPostId: post.id,
-              });
-            publishedUrl = result.url;
-          } else {
-            publishedUrl = await this.publishToPersonalLinkedIn(
-              postContent,
-              resolvedImageUrl,
-              carouselPdfUrl,
-              post.mediaType,
-              fallbackTitle,
-            );
-          }
-
-          await this.prisma.scheduledPost.update({
-            where: { id: post.id },
-            data: { status: 'PUBLISHED', publishedUrl, errorMessage: null },
-          });
-          await this.prisma.contentDraft.update({
-            where: { id: post.draftId },
-            data: { status: 'PUBLISHED' },
-          });
-
-          this.eventEmitter.emit('post.published', {
-            scheduledPostId: post.id,
-          });
-          publishedCount++;
-        } catch (err: any) {
-          this.logger.error(
-            `Failed to publish post ${post.id}: ${err.message}`,
-          );
-          await this.prisma.scheduledPost.update({
-            where: { id: post.id },
-            data: { status: 'FAILED', errorMessage: err.message },
-          });
-        }
-      }
-    } finally {
-      if (lockAcquired) {
-        try {
-          await this.redis.del(lockKey);
-        } catch (redisErr: any) {
-          this.logger.warn(`Redis lock release failed: ${redisErr.message}`);
-        }
-      }
+      sent = await this.send(post);
+    } catch (err: any) {
+      this.logger.error(`Failed to publish post ${post.id}: ${err.message}`);
+      await this.prisma.scheduledPost.update({
+        where: { id: post.id },
+        data: {
+          status: 'FAILED',
+          errorMessage: err.message,
+          publishConfirmed: err instanceof UnknownOutcomeError ? false : null,
+        },
+      });
+      return false;
     }
 
-    return { processed: readyPosts.length, published: publishedCount };
+    // From here on the post is out. If saving that fails, it stays PUBLISHING
+    // and is flagged later; it must not look like a send that can be repeated.
+    try {
+      await this.prisma.$transaction([
+        this.prisma.scheduledPost.update({
+          where: { id: post.id },
+          data: {
+            status: 'PUBLISHED',
+            publishedUrl: sent.url,
+            publishConfirmed: sent.confirmed,
+            errorMessage: null,
+          },
+        }),
+        this.prisma.contentDraft.update({
+          where: { id: post.draftId },
+          data: { status: 'PUBLISHED' },
+        }),
+      ]);
+    } catch (err: any) {
+      this.logger.error(
+        `Post ${post.id} was sent, but saving that failed: ${err.message}`,
+      );
+      return false;
+    }
+    this.eventEmitter.emit('post.published', { scheduledPostId: post.id });
+    return true;
+  }
+
+  /** One atomic UPDATE, so two runs can never both get the post. */
+  private async claim(postId: string): Promise<boolean> {
+    const now = new Date();
+    const { count } = await this.prisma.scheduledPost.updateMany({
+      where: { id: postId, status: 'QUEUED', scheduledFor: { lte: now } },
+      data: {
+        status: 'PUBLISHING',
+        publishStartedAt: now,
+        publishConfirmed: null,
+        errorMessage: null,
+      },
+    });
+    return count === 1;
+  }
+
+  private async flagInterrupted(post: DuePost): Promise<void> {
+    this.logger.error(`Post ${post.id} was cut off while it was being sent.`);
+    await this.prisma.scheduledPost.updateMany({
+      where: { id: post.id, status: 'PUBLISHING' },
+      data: {
+        status: 'FAILED',
+        publishConfirmed: false,
+        errorMessage: `The API stopped while it was sending this post. ${CHECK_PAGE_FIRST}`,
+      },
+    });
+  }
+
+  private async send(post: DuePost): Promise<SentPost> {
+    const { draft } = post;
+    const chosenVersion =
+      draft.versions.find((v) => v.id === draft.selectedVersionId) ||
+      draft.versions[0];
+    const content = chosenVersion?.content;
+    if (!content) {
+      throw new Error('Draft has no publishable text content.');
+    }
+    if (draft.targetPlatform !== 'LINKEDIN') {
+      throw new Error(
+        `Publishing to ${draft.targetPlatform} is not supported yet.`,
+      );
+    }
+
+    const title =
+      draft.article?.title || draft.topic?.name || IGNOVA_BRAND.subTagline;
+    const imageUrl = postImageUrl(draft, webBaseUrl(this.configService));
+    const carouselPdfUrl = draft.carouselPdfUrl || null;
+
+    if (post.publishingChannel === 'buffer') {
+      return this.bufferPublisher.publishToLinkedInCompanyPage({
+        content,
+        imageUrl,
+        carouselPdfUrl,
+        mediaType: post.mediaType,
+        title,
+        scheduledPostId: post.id,
+      });
+    }
+    const url = await this.publishToPersonalLinkedIn(
+      content,
+      imageUrl,
+      carouselPdfUrl,
+      post.mediaType,
+      title,
+    );
+    // LinkedIn itself answered, so this one is known to be live.
+    return { url, confirmed: true };
   }
 
   private async publishToPersonalLinkedIn(
@@ -311,6 +318,8 @@ export class PublisherCron {
         'X-Restli-Protocol-Version': '2.0.0',
       },
       body: JSON.stringify(payload),
+    }).catch((err) => {
+      throw sendError(err, 'LinkedIn');
     });
 
     if (!response.ok) {

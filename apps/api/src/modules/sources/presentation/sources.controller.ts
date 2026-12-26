@@ -13,6 +13,7 @@ import { CreateSourceUseCase } from '../application/use-cases/create-source.use-
 import { UpdateSourceUseCase } from '../application/use-cases/update-source.use-case';
 import { DeleteSourceUseCase } from '../application/use-cases/delete-source.use-case';
 import { TriggerCrawlUseCase } from '../application/use-cases/trigger-crawl.use-case';
+import { SyncCatalogUseCase } from '../application/use-cases/sync-catalog.use-case';
 import { SourceRepository } from '../infrastructure/source.repository';
 import { CreateSourceDto } from '../application/dtos/create-source.dto';
 import { UpdateSourceDto } from '../application/dtos/update-source.dto';
@@ -33,6 +34,7 @@ export class SourcesController {
     private readonly updateSourceUseCase: UpdateSourceUseCase,
     private readonly deleteSourceUseCase: DeleteSourceUseCase,
     private readonly triggerCrawlUseCase: TriggerCrawlUseCase,
+    private readonly syncCatalogUseCase: SyncCatalogUseCase,
     private readonly sourceRepository: SourceRepository,
     private readonly sourceQualityService: SourceQualityService,
   ) {}
@@ -62,6 +64,13 @@ export class SourcesController {
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async create(@Body() dto: CreateSourceDto, @CurrentUser() user: any) {
     return this.createSourceUseCase.execute(dto, user.id);
+  }
+
+  /** Applies the recommended source list to this database. */
+  @Post('sync-catalog')
+  @Roles(UserRole.ADMIN)
+  async syncCatalog() {
+    return this.syncCatalogUseCase.execute();
   }
 
   @Get(':id')

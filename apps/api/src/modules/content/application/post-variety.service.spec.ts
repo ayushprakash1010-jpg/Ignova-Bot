@@ -3,11 +3,7 @@ import {
   POST_FORMATS,
   WriterSourceKind,
 } from '../../prompts/templates/writer/post-formats';
-import {
-  PostVarietyService,
-  openingLine,
-  pickFormats,
-} from './post-variety.service';
+import { PostVarietyService, pickFormats } from './post-variety.service';
 
 const at = (day: number) => new Date(Date.UTC(2026, 11, day));
 
@@ -94,21 +90,6 @@ describe('pickFormats', () => {
   });
 });
 
-describe('openingLine', () => {
-  it('returns the first non-empty line, trimmed', () => {
-    expect(openingLine('\n\n  Hook line here.  \nSecond line')).toBe(
-      'Hook line here.',
-    );
-    expect(openingLine('')).toBe('');
-  });
-
-  it('cuts long lines', () => {
-    const line = openingLine('x'.repeat(300));
-    expect(line).toHaveLength(200);
-    expect(line.endsWith('…')).toBe(true);
-  });
-});
-
 describe('PostVarietyService', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -176,14 +157,25 @@ describe('PostVarietyService', () => {
     };
     const service = new PostVarietyService(prisma as any);
 
-    await expect(service.recentOpenings('LEAN_MANUFACTURING')).resolves.toEqual(
-      ['Selected opening.'],
-    );
+    await expect(service.recentOpenings()).resolves.toEqual([
+      'Selected opening.',
+    ]);
+    // Followers see every topic in one feed, so the topic is not a filter.
     const [args] = prisma.contentDraft.findMany.mock.calls[0];
-    expect(args.where).toEqual({
-      topicKey: 'LEAN_MANUFACTURING',
-      status: { notIn: ['REJECTED', 'ARCHIVED'] },
-    });
+    expect(args.where).toEqual({ status: { notIn: ['REJECTED', 'ARCHIVED'] } });
+    expect(args.take).toBe(30);
+  });
+
+  it('leaves out the opening of the draft being edited', async () => {
+    const prisma = {
+      contentDraft: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new PostVarietyService(prisma as any);
+
+    await service.recentOpenings('draft-1');
+
+    const [args] = prisma.contentDraft.findMany.mock.calls[0];
+    expect(args.where.id).toEqual({ not: 'draft-1' });
   });
 
   it('returns no openings if the lookup fails', async () => {
@@ -194,6 +186,6 @@ describe('PostVarietyService', () => {
     };
     const service = new PostVarietyService(prisma as any);
 
-    await expect(service.recentOpenings('SIX_SIGMA')).resolves.toEqual([]);
+    await expect(service.recentOpenings()).resolves.toEqual([]);
   });
 });

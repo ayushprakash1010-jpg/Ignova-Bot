@@ -148,22 +148,23 @@ export default function LandingPage() {
           <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 dark:bg-slate-900/80 dark:border-slate-800">
             <Network className="w-6 h-6 text-sky-600 dark:text-sky-400 mb-4" />
             <h3 className="text-lg font-bold mb-2">
-              Rotating Formats + Readiness Score
+              Rotating Formats + AI Review
             </h3>
             <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
-              Three drafts per story in rotating formats, from Executive Brief
-              to Myth vs Reality, scored on 210-char hooks &amp; mobile cadence.
+              Drafts in rotating formats, from Executive Brief to Myth vs
+              Reality. Every number is checked against the source, and an AI
+              reviewer gives a second opinion.
             </p>
           </div>
           <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 dark:bg-slate-900/80 dark:border-slate-800">
             <Send className="w-6 h-6 text-emerald-600 dark:text-emerald-400 mb-4" />
             <h3 className="text-lg font-bold mb-2">
-              Infographics &amp; PDF Carousels
+              Covers &amp; Infographics
             </h3>
             <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
-              One-click branded Ignova infographics, multi-slide LinkedIn PDF
-              carousels, and scheduled publishing to Personal &amp; Company
-              pages.
+              Branded Ignova covers for every post, infographics built from the
+              source&apos;s own figures, and scheduled publishing to Personal
+              &amp; Company pages.
             </p>
           </div>
         </div>
