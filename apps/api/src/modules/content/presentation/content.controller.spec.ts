@@ -52,6 +52,7 @@ function setup(draft: Record<string, unknown> = {}) {
     prisma as any,
     eventEmitter as any,
     infographics as any,
+    {} as any, // today
   );
   return {
     controller,
@@ -71,7 +72,11 @@ describe('ContentController.updateStatus', () => {
 
     await controller.updateStatus('draft-1', { status: 'APPROVED' });
 
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'APPROVED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'APPROVED',
+      expect.anything(),
+    );
     expect(eventEmitter.emit).toHaveBeenCalledWith('draft.approved', {
       draftId: 'draft-1',
     });
@@ -114,7 +119,11 @@ describe('ContentController.updateStatus', () => {
     await controller.updateStatus('draft-1', { status: 'ARCHIVED' });
 
     expect(repository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'ARCHIVED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'ARCHIVED',
+      expect.anything(),
+    );
   });
 
   it('cancels the failed post when its draft is rejected', async () => {
@@ -122,9 +131,17 @@ describe('ContentController.updateStatus', () => {
       scheduledPost: { id: 'post-1', status: 'FAILED' },
     });
 
-    await controller.updateStatus('draft-1', { status: 'REJECTED' });
+    await controller.updateStatus('draft-1', {
+      status: 'REJECTED',
+      rejectReason: 'OLD_NEWS',
+      rejectNote: 'We posted this in October.',
+    });
 
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'REJECTED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'REJECTED',
+      { reason: 'OLD_NEWS', note: 'We posted this in October.' },
+    );
     expect(prisma.scheduledPost.update).toHaveBeenCalledWith({
       where: { id: 'post-1' },
       data: { status: 'CANCELED' },
@@ -138,7 +155,11 @@ describe('ContentController.updateStatus', () => {
 
     await controller.updateStatus('draft-1', { status: 'APPROVED' });
 
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'APPROVED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'APPROVED',
+      expect.anything(),
+    );
     expect(prisma.scheduledPost.update).not.toHaveBeenCalled();
   });
 });

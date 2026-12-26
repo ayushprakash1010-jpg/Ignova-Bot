@@ -47,17 +47,18 @@ function IssueList({
 /** What the fixed rules found in a post, and what the AI reviewer thinks of it. */
 export function PostQualityPanel({
   quality,
-  isOutdated,
-  isReviewing,
+  isOutdated = false,
+  isReviewing = false,
   reviewLabel,
   onReview,
 }: {
   quality: PostQuality | null;
   /** The text was edited after these checks. */
-  isOutdated: boolean;
-  isReviewing: boolean;
-  reviewLabel: string;
-  onReview: () => void;
+  isOutdated?: boolean;
+  isReviewing?: boolean;
+  reviewLabel?: string;
+  /** Left out where a review can't be asked for. */
+  onReview?: () => void;
 }) {
   const review = quality?.review;
   const messages = (level: "fix" | "suggest") =>
@@ -80,21 +81,23 @@ export function PostQualityPanel({
             </span>
           )}
         </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={onReview}
-          disabled={isReviewing}
-          className="h-7 gap-1 text-[11px]"
-        >
-          {isReviewing ? (
-            <Loader2 className="w-3 h-3 animate-spin" />
-          ) : (
-            <Sparkles className="w-3 h-3 text-orange-600 dark:text-orange-400" />
-          )}
-          {isReviewing ? "Reviewing…" : reviewLabel}
-        </Button>
+        {onReview && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onReview}
+            disabled={isReviewing}
+            className="h-7 gap-1 text-[11px]"
+          >
+            {isReviewing ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Sparkles className="w-3 h-3 text-orange-600 dark:text-orange-400" />
+            )}
+            {isReviewing ? "Reviewing…" : reviewLabel}
+          </Button>
+        )}
       </div>
 
       {isOutdated && quality && (

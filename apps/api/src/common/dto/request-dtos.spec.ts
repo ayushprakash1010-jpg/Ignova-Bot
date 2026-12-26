@@ -10,6 +10,7 @@ import {
   AddVersionDto,
   DraftsQueryDto,
   GenerateCustomDto,
+  NextDraftQueryDto,
   UpdateCarouselDto,
   UpdateDraftStatusDto,
   UpdateImageDto,
@@ -93,6 +94,11 @@ describe('DTO rules', () => {
     ['a made-up status', DraftsQueryDto, { status: 'DONE' }],
     ['an unknown filter', DraftsQueryDto, { role: 'ADMIN' }],
     ['a scheduler status', UpdateDraftStatusDto, { status: 'PUBLISHED' }],
+    [
+      'a made-up reject reason',
+      UpdateDraftStatusDto,
+      { status: 'REJECTED', rejectReason: 'BAD' },
+    ],
     ['a blank post', AddVersionDto, { content: '  ' }],
     ['an extra field', UpdateDraftStatusDto, { status: 'DRAFT', topicId: 'x' }],
     [
@@ -119,6 +125,11 @@ describe('DTO rules', () => {
   it.each([
     [DraftsQueryDto, { status: 'DRAFT', take: '200', topicKey: 'SIX_SIGMA' }],
     [DraftsQueryDto, { status: 'APPROVED', limit: '1' }],
+    [
+      UpdateDraftStatusDto,
+      { status: 'REJECTED', rejectReason: 'OFF_TOPIC', rejectNote: '' },
+    ],
+    [NextDraftQueryDto, { status: 'DRAFT', topicKey: 'SIX_SIGMA' }],
     [UpdateImageDto, { customImageUrl: null }],
     [UpdateImageDto, { customImageUrl: '/api/og?title=Kaizen' }],
     [GenerateCustomDto, { title: '', topicKey: 'SIX_SIGMA', notes: 'x' }],
