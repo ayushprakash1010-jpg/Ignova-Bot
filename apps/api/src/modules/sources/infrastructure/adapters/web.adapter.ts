@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as cheerio from 'cheerio';
 import { SsrfGuardService } from '../../../../common/security/ssrf-guard.service';
+import { decodeEntities } from '../../../../common/utils/decode-entities';
 import { ExtractedArticle } from './rss.adapter';
 import { fetchText } from './fetch-text';
 
@@ -113,7 +114,7 @@ export class WebAdapter {
 
     return [
       {
-        title: title.trim(),
+        title: decodeEntities(title).trim(),
         url: url,
         publisher: $('meta[property="og:site_name"]').attr('content')?.trim(),
         rawText: mainContent.trim().replace(/\s+/g, ' '),

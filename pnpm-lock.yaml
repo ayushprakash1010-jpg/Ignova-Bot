@@ -110,6 +110,9 @@ importers:
       compression:
         specifier: ^1.8.1
         version: 1.8.1
+      entities:
+        specifier: ^7.0.1
+        version: 7.0.1
       express-basic-auth:
         specifier: ^1.2.1
         version: 1.2.1
