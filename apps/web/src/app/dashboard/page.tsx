@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { lastPostLabel, trendName } from "@/lib/labels";
+import { DailyActivityCard } from "@/components/daily-activity-card";
 import { LoadError } from "@/components/load-error";
 import {
   Card,
@@ -379,6 +380,8 @@ export default function DashboardPage() {
           })}
         </div>
       </div>
+
+      {!overviewError && <DailyActivityCard />}
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="flex flex-col bg-white border-slate-200 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:shadow-none">
