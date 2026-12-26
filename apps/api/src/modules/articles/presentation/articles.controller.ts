@@ -5,7 +5,10 @@ import { ArticleRepository } from '../infrastructure/article.repository';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
-import { ArticleStatus } from '@prisma/client';
+import {
+  ArticlesQueryDto,
+  SearchArticlesQueryDto,
+} from '../application/dtos/articles-query.dto';
 import { UserRole } from '@ignova/shared-types';
 import { QUEUES } from '../../../infrastructure/queue/queue.constants';
 
@@ -19,16 +22,11 @@ export class ArticlesController {
 
   @Get()
   @Roles(UserRole.ADMIN, UserRole.EDITOR, UserRole.ANALYST)
-  async getArticles(
-    @Query('skip') skip?: string,
-    @Query('take') take?: string,
-    @Query('sourceId') sourceId?: string,
-    @Query('status') status?: ArticleStatus,
-    @Query('topic') topic?: string,
-  ) {
+  async getArticles(@Query() query: ArticlesQueryDto) {
+    const { skip, take, limit, sourceId, status, topic } = query;
     return this.articleRepository.findMany({
-      skip: skip ? parseInt(skip, 10) : 0,
-      take: take ? parseInt(take, 10) : 20,
+      skip,
+      take: take ?? limit,
       sourceId,
       status,
       topic,
@@ -37,11 +35,9 @@ export class ArticlesController {
 
   @Get('search')
   @Roles(UserRole.ADMIN, UserRole.EDITOR, UserRole.ANALYST)
-  async searchArticles(@Query('q') q: string) {
-    if (!q) {
-      return [];
-    }
-    return this.articleRepository.search(q);
+  async searchArticles(@Query() { q, take }: SearchArticlesQueryDto) {
+    if (!q?.trim()) return [];
+    return this.articleRepository.search(q, take);
   }
 
   @Get(':id')

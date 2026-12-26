@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Loader2, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Card,
   CardContent,
@@ -8,104 +11,118 @@ import {
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Trash2 } from "lucide-react";
+import { LoadError } from "@/components/load-error";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+
+interface Correction {
+  id: string;
+  originalText: string;
+  editedText: string;
+  diffSummary: string | null;
+  createdAt: string;
+}
+
+const LIST_URL = "/feedback";
 
 export default function FeedbackSettingsPage() {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [feedbacks, setFeedbacks] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function fetchFeedbacks() {
-      setLoading(true);
-      try {
-        const res = await apiClient.get(`/feedback`);
-        setFeedbacks(res.data || res);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchFeedbacks();
-  }, []);
+  const queryClient = useQueryClient();
+  const {
+    data: corrections,
+    isLoading,
+    error,
+    refetch,
+  } = useApiGet<Correction[]>(LIST_URL);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleDelete = async (id: string) => {
-    // Basic optimistic UI
-    setFeedbacks(feedbacks.filter((f) => f.id !== id));
-    // Would normally call the API to delete
-    // apiClient.delete(`/feedback/${id}`)
+    if (!confirm("Delete this correction? The AI stops learning from it.")) {
+      return;
+    }
+    setDeletingId(id);
+    try {
+      await apiClient.delete(`${LIST_URL}/${id}`);
+      queryClient.setQueryData<Correction[]>([LIST_URL], (all) =>
+        all?.filter((correction) => correction.id !== id),
+      );
+      toast.success("Correction deleted.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't delete the correction."));
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   return (
-    <div className="flex-1 space-y-4 p-8 pt-6">
-      <div className="flex items-center justify-between space-y-2">
-        <h2 className="text-3xl font-bold tracking-tight">
+    <div className="flex-1 space-y-6 p-4 pt-6 md:p-8 md:pt-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">
           AI Feedback Learning
-        </h2>
+        </h1>
+        <p className="text-muted-foreground mt-1">
+          Edits people made to AI drafts. The writer gets the newest ones as
+          examples of what to do differently.
+        </p>
       </div>
-      <p className="text-muted-foreground mb-6">
-        Review past corrections made by human editors. The AI uses these
-        examples to improve future generated drafts.
-      </p>
 
-      {loading ? (
-        <div>Loading feedback examples...</div>
-      ) : feedbacks.length === 0 ? (
-        <div className="text-muted-foreground py-8">
-          No feedback examples captured yet.
-        </div>
+      {isLoading ? (
+        <p className="text-muted-foreground">Loading corrections...</p>
+      ) : !corrections ? (
+        <LoadError
+          message={getApiErrorMessage(error, "Couldn't load the corrections.")}
+          onRetry={refetch}
+        />
+      ) : corrections.length === 0 ? (
+        <p className="text-muted-foreground py-8">
+          No corrections yet. Saving an edited draft adds one.
+        </p>
       ) : (
         <div className="grid gap-6">
-          {feedbacks.map((fb) => (
-            <Card key={fb.id}>
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
+          {corrections.map((correction) => (
+            <Card key={correction.id}>
+              <CardHeader className="flex flex-row items-start justify-between gap-2 pb-2">
                 <div className="space-y-1">
-                  <CardTitle className="text-lg">
-                    Correction #{fb.id.slice(0, 8)}
+                  <CardTitle className="text-base leading-snug">
+                    {correction.diffSummary || "Edited draft"}
                   </CardTitle>
                   <CardDescription>
-                    Captured on {new Date(fb.createdAt).toLocaleDateString()}{" "}
-                    for {fb.category || "General"}
+                    Edited on{" "}
+                    {new Date(correction.createdAt).toLocaleDateString()}
                   </CardDescription>
                 </div>
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={() => handleDelete(fb.id)}
+                  aria-label="Delete this correction"
+                  disabled={deletingId !== null}
+                  onClick={() => handleDelete(correction.id)}
                 >
-                  <Trash2 className="h-4 w-4 text-destructive" />
+                  {deletingId === correction.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                  )}
                 </Button>
               </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-2 gap-4 mt-2">
-                  <div className="space-y-2">
-                    <h4 className="font-semibold text-sm text-destructive">
-                      Original (AI Generated)
-                    </h4>
-                    <div className="p-3 bg-destructive/10 text-sm rounded-md border border-destructive/20 h-[200px] overflow-y-auto whitespace-pre-wrap">
-                      {fb.originalText}
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <h4 className="font-semibold text-sm text-green-600 dark:text-green-400">
-                      Corrected (Human Edited)
-                    </h4>
-                    <div className="p-3 bg-green-500/10 text-sm rounded-md border border-green-500/20 h-[200px] overflow-y-auto whitespace-pre-wrap">
-                      {fb.editedText}
-                    </div>
+              <CardContent className="grid md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <h2 className="font-semibold text-sm text-rose-700 dark:text-rose-400">
+                    AI draft
+                  </h2>
+                  <div className="p-3 bg-rose-500/10 text-sm rounded-md border border-rose-500/20 h-[200px] overflow-y-auto whitespace-pre-wrap">
+                    {correction.originalText}
                   </div>
                 </div>
-                {fb.diffSummary && (
-                  <div className="mt-4 p-3 bg-muted rounded-md text-sm">
-                    <span className="font-semibold">Summary:</span>{" "}
-                    {fb.diffSummary}
+                <div className="space-y-2">
+                  <h2 className="font-semibold text-sm text-emerald-700 dark:text-emerald-400">
+                    After the edit
+                  </h2>
+                  <div className="p-3 bg-emerald-500/10 text-sm rounded-md border border-emerald-500/20 h-[200px] overflow-y-auto whitespace-pre-wrap">
+                    {correction.editedText}
                   </div>
-                )}
+                </div>
               </CardContent>
             </Card>
           ))}

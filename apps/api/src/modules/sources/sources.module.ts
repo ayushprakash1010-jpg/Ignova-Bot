@@ -13,6 +13,7 @@ import { SourceQualityService } from './application/source-quality.service';
 import { DiscoveryWorker } from './application/discovery.worker';
 import { DeduplicationEngine } from './application/deduplication.engine';
 import { ArticleExtractorService } from './application/article-extractor.service';
+import { GoogleNewsService } from './application/google-news.service';
 import { AdapterFactory } from './infrastructure/adapters/adapter.factory';
 import { RssAdapter } from './infrastructure/adapters/rss.adapter';
 import { WebAdapter } from './infrastructure/adapters/web.adapter';
@@ -40,6 +41,7 @@ import { AiNewsHunterCron } from './application/ai-news-hunter.cron';
     DiscoveryWorker,
     DeduplicationEngine,
     ArticleExtractorService,
+    GoogleNewsService,
     AdapterFactory,
     RssAdapter,
     WebAdapter,
@@ -51,6 +53,7 @@ import { AiNewsHunterCron } from './application/ai-news-hunter.cron';
     AiNewsHunterCron,
     CrawlSchedulerService,
     ArticleExtractorService,
+    GoogleNewsService,
   ],
 })
 export class SourcesModule {}

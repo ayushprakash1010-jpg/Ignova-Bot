@@ -10,47 +10,6 @@ export interface LlmOptions {
   task?: 'fast' | 'writer' | 'critic';
 }
 
-export interface GroundedResearch {
-  /** The findings that a search result backs up; anything else is left out. */
-  text: string;
-  /** Sites the search used, e.g. "mckinsey.com". */
-  sources: Array<{ name: string; url: string }>;
-}
-
-/** The search ran, but it gave nothing that could be used as evidence. */
-export class NoEvidenceError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'NoEvidenceError';
-  }
-}
-
-/** Ignores list markers, bold marks and line breaks when comparing text. */
-const plain = (text: string) =>
-  text
-    .replace(/[*_`#]/g, '')
-    .replace(/^\s*(?:[-•]|\d+[.)])\s+/gm, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-/** Keeps the lines that overlap a passage Google tied to a search result. */
-export function keepSupportedLines(
-  text: string,
-  supportedPassages: string[],
-): string {
-  const passages = supportedPassages.map(plain).filter(Boolean);
-  return text
-    .split('\n')
-    .filter((line) => {
-      const content = plain(line);
-      return (
-        content.length > 0 &&
-        passages.some((p) => content.includes(p) || p.includes(content))
-      );
-    })
-    .join('\n');
-}
-
 /**
  * Converts a Zod schema into a Google Gemini responseSchema, preserving
  * descriptions, enum choices, optionals, nullables, and defaults.
@@ -126,7 +85,6 @@ export class GeminiProvider {
   private redis: Redis;
   private readonly fastModel: string;
   private readonly smartModel: string;
-  private readonly groundedModel: string;
 
   constructor(private configService: ConfigService) {
     const apiKey =
@@ -142,10 +100,6 @@ export class GeminiProvider {
     this.smartModel =
       this.configService.get<string>('GEMINI_MODEL_SMART') ||
       'gemini-3.5-flash';
-    // Google Search is free on this model; the free tier of the 3.x models has none.
-    this.groundedModel =
-      this.configService.get<string>('GEMINI_MODEL_GROUNDED') ||
-      'gemini-2.5-flash-lite';
   }
 
   resolveModel(options?: LlmOptions): string {
@@ -248,63 +202,6 @@ export class GeminiProvider {
       }
       throw e;
     }
-  }
-
-  /**
-   * Looks something up with Google Search and returns only what the search backs
-   * up. There is no fallback on purpose: a model answering from memory invents
-   * benchmarks, so callers must stop when this throws.
-   */
-  async generateGroundedResearch(
-    prompt: string,
-    options?: LlmOptions,
-  ): Promise<GroundedResearch> {
-    const modelName = options?.model || this.groundedModel;
-    const response = await this.withBackoff(async () => {
-      await this.checkRateLimit();
-      const model = this.genAI.getGenerativeModel({
-        model: modelName,
-        tools: [{ googleSearch: {} } as any],
-      });
-      const result = await model.generateContent({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: options?.temperature ?? 0.3 },
-      });
-      return result.response;
-    }, 2);
-
-    // The SDK's types for this metadata don't match what the API sends.
-    const metadata = response.candidates?.[0]?.groundingMetadata as any;
-    const sources = ((metadata?.groundingChunks ?? []) as any[]).flatMap(
-      ({ web }) => (web?.uri ? [{ name: web.title || '', url: web.uri }] : []),
-    );
-    if (sources.length === 0) {
-      throw new NoEvidenceError(
-        `Google Search gave no sources (model ${modelName})`,
-      );
-    }
-
-    const passages = ((metadata.groundingSupports ?? []) as any[])
-      .map((support) => support?.segment?.text)
-      .filter((passage): passage is string => typeof passage === 'string');
-    const answer = response.text().trim();
-    if (passages.length === 0) {
-      this.logger.warn(
-        `Google Search returned ${sources.length} sources but no passage links; keeping the whole answer.`,
-      );
-    }
-    const text =
-      passages.length > 0 ? keepSupportedLines(answer, passages) : answer;
-    if (!text) {
-      throw new NoEvidenceError(
-        'None of the findings were backed by a search result',
-      );
-    }
-
-    this.logger.log(
-      `Grounded research: ${text.split('\n').length} findings from ${sources.length} sources (${modelName})`,
-    );
-    return { text, sources };
   }
 
   async embed(text: string): Promise<number[]> {

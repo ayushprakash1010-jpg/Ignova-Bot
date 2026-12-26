@@ -159,14 +159,7 @@ describe('SchedulerController', () => {
       },
     );
 
-    it('rejects invalid dates and unapproved drafts', async () => {
-      await expect(
-        setup().controller.schedulePost({
-          draftId: 'draft-1',
-          scheduledFor: 'not-a-date',
-        }),
-      ).rejects.toThrow('valid ISO date-time');
-
+    it('rejects unapproved drafts', async () => {
       await expect(
         setup({ draftStatus: 'DRAFT' }).controller.schedulePost({
           draftId: 'draft-1',
@@ -210,7 +203,7 @@ describe('SchedulerController', () => {
       // The first click already moved the post on.
       prisma.scheduledPost.updateMany.mockResolvedValue({ count: 0 });
 
-      await expect(controller.retryPost('post-1')).rejects.toThrow(
+      await expect(controller.retryPost('post-1', {})).rejects.toThrow(
         ConflictException,
       );
       expect(publisherCron.publishDuePosts).not.toHaveBeenCalled();
@@ -222,7 +215,7 @@ describe('SchedulerController', () => {
     const unknown = { status: 'FAILED', publishConfirmed: false };
 
     it.each([
-      ['retry', (c: SchedulerController) => c.retryPost('post-1')],
+      ['retry', (c: SchedulerController) => c.retryPost('post-1', {})],
       [
         'reschedule',
         (c: SchedulerController) => c.reschedulePost('post-1', LATER),

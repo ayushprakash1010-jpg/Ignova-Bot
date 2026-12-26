@@ -31,6 +31,8 @@ import {
   useAnalyticsAiUsage,
   useAnalyticsPromptPerformance,
 } from "@/lib/api/hooks/useAnalytics";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { LoadError } from "@/components/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Activity, Brain, CheckCircle, Database, FileText } from "lucide-react";
 
@@ -64,26 +66,68 @@ const StatCard = ({ title, value, icon: Icon, loading }: StatCardProps) => (
 export default function AnalyticsPage() {
   const [period, setPeriod] = useState("30d");
 
-  const { data: overview, isLoading: loadingOverview } =
-    useAnalyticsOverview(period);
-  const { data: funnel, isLoading: loadingFunnel } = useAnalyticsFunnel(period);
-  const { data: timeSeries, isLoading: loadingTimeSeries } =
-    useAnalyticsTimeSeries(period);
-  const { data: companies, isLoading: loadingCompanies } =
-    useAnalyticsTopCompanies(period);
-  const { data: cities, isLoading: loadingCities } =
-    useAnalyticsTopCities(period);
-  const { data: categories, isLoading: loadingCategories } =
-    useAnalyticsCategories(period);
-  const { data: sources, isLoading: loadingSources } =
-    useAnalyticsSources(period);
-  const { data: aiUsage, isLoading: loadingAi } = useAnalyticsAiUsage(period);
-  const { data: prompts, isLoading: loadingPrompts } =
-    useAnalyticsPromptPerformance(period);
+  const overviewQuery = useAnalyticsOverview(period);
+  const funnelQuery = useAnalyticsFunnel(period);
+  const timeSeriesQuery = useAnalyticsTimeSeries(period);
+  const companiesQuery = useAnalyticsTopCompanies(period);
+  const citiesQuery = useAnalyticsTopCities(period);
+  const categoriesQuery = useAnalyticsCategories(period);
+  const sourcesQuery = useAnalyticsSources(period);
+  const aiUsageQuery = useAnalyticsAiUsage(period);
+  const promptsQuery = useAnalyticsPromptPerformance(period);
+  const failed = [
+    overviewQuery,
+    funnelQuery,
+    timeSeriesQuery,
+    companiesQuery,
+    citiesQuery,
+    categoriesQuery,
+    sourcesQuery,
+    aiUsageQuery,
+    promptsQuery,
+  ].filter((query) => query.isError);
+
+  // Missing data would show as zeros, which look like real results.
+  if (failed.length > 0) {
+    return (
+      <div className="p-4 md:p-8">
+        <LoadError
+          message={getApiErrorMessage(
+            failed[0].error,
+            "Couldn't load the analytics.",
+          )}
+          onRetry={() => failed.forEach((query) => void query.refetch())}
+        />
+      </div>
+    );
+  }
+
+  const { data: overview, isLoading: loadingOverview } = overviewQuery;
+  const { data: funnel, isLoading: loadingFunnel } = funnelQuery;
+  const { data: timeSeries, isLoading: loadingTimeSeries } = timeSeriesQuery;
+  const { data: companies, isLoading: loadingCompanies } = companiesQuery;
+  const { data: cities, isLoading: loadingCities } = citiesQuery;
+  const { data: categories, isLoading: loadingCategories } = categoriesQuery;
+  const { data: sources, isLoading: loadingSources } = sourcesQuery;
+  const { data: aiUsage, isLoading: loadingAi } = aiUsageQuery;
+  const { data: prompts, isLoading: loadingPrompts } = promptsQuery;
+
+  // One row per day for both: a series with rows of its own repeats the dates.
+  const tokensByDate = new Map<string, number>(
+    (aiUsage?.dailyTokens ?? []).map(
+      (day: { date: string; tokens: number }) => [day.date, day.tokens],
+    ),
+  );
+  const articlesAndTokens = (timeSeries ?? []).map(
+    (day: { date: string; count: number }) => ({
+      ...day,
+      tokens: tokensByDate.get(day.date) ?? 0,
+    }),
+  );
 
   return (
-    <div className="p-8 space-y-8 animate-in fade-in zoom-in duration-500">
-      <div className="flex items-center justify-between">
+    <div className="p-4 md:p-8 space-y-8 animate-in fade-in zoom-in duration-500">
+      <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
           <p className="text-muted-foreground mt-2">
@@ -94,7 +138,7 @@ export default function AnalyticsPage() {
         <Tabs
           value={period}
           onValueChange={setPeriod}
-          className="w-[400px] justify-end"
+          className="w-full max-w-[400px] shrink-0"
         >
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="7d">Last 7 Days</TabsTrigger>
@@ -105,7 +149,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* KPI Row */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-5">
         <StatCard
           title="Total Articles"
           value={overview?.totalArticles || 0}
@@ -138,7 +182,7 @@ export default function AnalyticsPage() {
         />
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7">
+      <div className="grid gap-4 lg:grid-cols-7">
         {/* Content Pipeline Funnel */}
         <Card className="lg:col-span-4">
           <CardHeader>
@@ -247,7 +291,7 @@ export default function AnalyticsPage() {
                             <span
                               className={
                                 isHealthy
-                                  ? "text-emerald-600 dark:text-emerald-400 font-semibold"
+                                  ? "text-emerald-700 dark:text-emerald-400 font-semibold"
                                   : "text-rose-600 dark:text-rose-400 font-semibold"
                               }
                             >
@@ -285,7 +329,7 @@ export default function AnalyticsPage() {
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
-                  data={timeSeries}
+                  data={articlesAndTokens}
                   margin={{ top: 20, right: 20, left: 20, bottom: 20 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -303,7 +347,6 @@ export default function AnalyticsPage() {
                   <Line
                     yAxisId="right"
                     type="monotone"
-                    data={aiUsage?.dailyTokens}
                     dataKey="tokens"
                     name="AI Tokens"
                     stroke="#ec4899"
@@ -381,7 +424,7 @@ export default function AnalyticsPage() {
         </Card>
 
         {/* Source Performance & AI Prompt Performance Tables */}
-        <div className="lg:col-span-7 grid md:grid-cols-2 gap-4">
+        <div className="lg:col-span-7 grid grid-cols-1 xl:grid-cols-2 gap-4">
           <Card>
             <CardHeader>
               <CardTitle>Source Health</CardTitle>
@@ -417,7 +460,7 @@ export default function AnalyticsPage() {
                           >
                             {s.name}
                           </td>
-                          <td className="px-4 py-3 font-bold text-emerald-600 dark:text-emerald-400">
+                          <td className="px-4 py-3 font-bold text-emerald-700 dark:text-emerald-400">
                             {s.articlesCount}
                           </td>
                           <td className="px-4 py-3">
@@ -478,7 +521,7 @@ export default function AnalyticsPage() {
                           <td className="px-6 py-4 font-medium">
                             {p.promptKey} (v{p.version})
                           </td>
-                          <td className="px-6 py-4 text-emerald-500">
+                          <td className="px-6 py-4 text-emerald-700 dark:text-emerald-400">
                             {p.successRate.toFixed(1)}%
                           </td>
                           <td className="px-6 py-4">

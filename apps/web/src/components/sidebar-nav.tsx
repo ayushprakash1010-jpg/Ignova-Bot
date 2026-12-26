@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
+  ListChecks,
   BarChart2,
   Radio,
   Newspaper,
@@ -17,6 +18,7 @@ import {
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard/today", label: "Today", icon: ListChecks },
   { href: "/dashboard/analytics", label: "Analytics", icon: BarChart2 },
   { href: "/dashboard/sources", label: "Sources", icon: Radio },
   { href: "/dashboard/articles", label: "Article Inbox", icon: Newspaper },

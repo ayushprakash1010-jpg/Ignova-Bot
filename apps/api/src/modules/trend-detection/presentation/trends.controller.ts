@@ -8,9 +8,13 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { TrendDetectionService } from '../application/trend-detection.service';
+import {
+  RunDetectionQueryDto,
+  TrendsQueryDto,
+} from '../application/dtos/trends-query.dto';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { DomainEvents, UserRole } from '@ignova/shared-types';
+import { SettingsCacheService } from '../../../common/cache/settings-cache.service';
+import { UserRole } from '@ignova/shared-types';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
@@ -21,25 +25,35 @@ export class TrendsController {
   constructor(
     private readonly trendService: TrendDetectionService,
     private readonly prisma: PrismaService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly settings: SettingsCacheService,
   ) {}
 
+  /** Each trend with its newest draft, and whether a post can be written now. */
   @Get()
-  async getTrends(
-    @Query('type') type?: any,
-    @Query('status') status?: any,
-    @Query('skip') skip?: string,
-    @Query('take') take?: string,
-  ) {
-    return this.prisma.trend.findMany({
-      where: {
-        ...(type && { type }),
-        ...(status && { status }),
-      },
-      orderBy: { score: 'desc' },
-      skip: skip ? parseInt(skip, 10) : 0,
-      take: take ? parseInt(take, 10) : 20,
-    });
+  async getTrends(@Query() query: TrendsQueryDto) {
+    const { skip, take, limit, type, status } = query;
+    const [trends, writing] = await Promise.all([
+      this.prisma.trend.findMany({
+        where: { type, status },
+        orderBy: { score: 'desc' },
+        skip,
+        take: take ?? limit ?? 20,
+        include: {
+          drafts: {
+            where: { status: { notIn: ['REJECTED', 'ARCHIVED'] } },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { id: true },
+          },
+        },
+      }),
+      this.settings.get('feature.trend_auto_generation', 'false'),
+    ]);
+    return trends.map(({ drafts, ...trend }) => ({
+      ...trend,
+      draftId: drafts[0]?.id ?? null,
+      canGenerate: writing === 'true',
+    }));
   }
 
   @Get(':id')
@@ -63,29 +77,9 @@ export class TrendsController {
 
   @Post('run-detection')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async runDetection(@Query('window') window?: string) {
+  async runDetection(@Query() { window }: RunDetectionQueryDto) {
     const days = window ? parseInt(window, 10) : 7;
     await this.trendService.detectTrends(days);
     return { success: true, message: `Detection ran for ${days} days window.` };
-  }
-
-  @Post(':id/generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async generateTrendPost(@Param('id') id: string) {
-    const trend = await this.prisma.trend.findUnique({ where: { id } });
-    if (!trend) {
-      throw new NotFoundException('Trend not found');
-    }
-
-    // Trigger generation via event
-    this.eventEmitter.emit(DomainEvents.TREND_DETECTED, { trendId: trend.id });
-
-    // Update status to PROCESSED
-    await this.prisma.trend.update({
-      where: { id },
-      data: { status: 'PROCESSED' },
-    });
-
-    return { success: true, message: 'Generation triggered' };
   }
 }

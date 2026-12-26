@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { articleStatusLabel } from "@/lib/labels";
+import { LoadError } from "@/components/load-error";
 import {
   Search,
   ExternalLink,
@@ -111,80 +116,91 @@ function StatusBadge({ status }: { status: string }) {
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${badgeClass} whitespace-nowrap`}
     >
-      {normalized}
+      {articleStatusLabel(normalized)}
     </span>
   );
 }
 
+interface ArticleRow {
+  id: string;
+  title: string;
+  status: string;
+  topic?: string | null;
+  rawText?: string | null;
+  externalUrl: string;
+  publishedAt?: string | null;
+  source?: { name: string } | null;
+  analysis?: { eventCategory?: string } | null;
+}
+
+/** The list comes with a total, search results come as they are. */
+type ArticlesAnswer = ArticleRow[] | { items: ArticleRow[]; total: number };
+
+const rowsOf = (answer: ArticlesAnswer) =>
+  Array.isArray(answer) ? answer : answer.items;
+
 export default function ArticlesPage() {
   const searchParams = useSearchParams();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [articles, setArticles] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
+  const queryClient = useQueryClient();
+  const [searchText, setSearchText] = useState("");
+  // The search that is showing, set when the form is sent.
+  const [query, setQuery] = useState("");
   const [activeTopic, setActiveTopic] = useState(
     searchParams.get("topic") || "ALL",
   );
 
-  const fetchArticles = async (query?: string, topic?: string) => {
-    try {
-      setLoading(true);
-      let url = "/articles?take=100";
-      if (topic && topic !== "ALL") {
-        url += `&topic=${encodeURIComponent(topic)}`;
-      }
-      if (query) {
-        url = `/articles/search?q=${encodeURIComponent(query)}&take=100`;
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res: any = await apiClient.get(url);
-      const items = res?.data?.items || res?.items || res?.data || res || [];
-      setArticles(Array.isArray(items) ? items : []);
-    } catch (error) {
-      console.error("Failed to fetch articles", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchArticles(undefined, activeTopic);
-  }, [activeTopic]);
+  let url = "/articles?take=100";
+  if (query) {
+    url = `/articles/search?q=${encodeURIComponent(query)}&take=100`;
+  } else if (activeTopic !== "ALL") {
+    url += `&topic=${encodeURIComponent(activeTopic)}`;
+  }
+  const { data, isLoading, error, refetch } = useApiGet<ArticlesAnswer>(url);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchArticles(searchQuery, activeTopic);
+    setQuery(searchText.trim());
   };
 
   const handleSkip = async (id: string) => {
     try {
       await apiClient.post(`/articles/${id}/skip`);
-      setArticles((prev) =>
-        prev.map((a) => (a.id === id ? { ...a, status: "SKIPPED" } : a)),
+      const skip = (rows: ArticleRow[]) =>
+        rows.map((row) =>
+          row.id === id ? { ...row, status: "SKIPPED" } : row,
+        );
+      queryClient.setQueryData<ArticlesAnswer>(
+        [url],
+        (old) =>
+          old &&
+          (Array.isArray(old) ? skip(old) : { ...old, items: skip(old.items) }),
       );
       toast.success("Article skipped.");
-    } catch {
-      toast.error("Failed to skip article.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't skip the article."));
     }
   };
 
   const handleAnalyze = async (id: string) => {
     try {
       await apiClient.post(`/articles/${id}/analyze`);
-      toast.success("Queued for AI analysis & LinkedIn generation.");
-    } catch {
-      toast.error("Failed to queue analysis.");
+      toast.success(
+        "In the queue for analysis. A strong article also gets a draft.",
+      );
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't queue the analysis."));
     }
   };
 
-  const filtered = articles.filter((article) => {
+  const filtered = (data ? rowsOf(data) : []).filter((article) => {
     if (activeTopic === "ALL") return true;
     const category = article.topic || article.analysis?.eventCategory;
     return category === activeTopic;
   });
+  const total = data && !Array.isArray(data) ? data.total : undefined;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 space-y-6 md:p-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
           Article Inbox
@@ -201,21 +217,21 @@ export default function ArticlesPage() {
           <Input
             type="search"
             placeholder="Search articles..."
-            className="pl-8 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:placeholder:text-slate-500"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-8 bg-white border-slate-200 text-slate-900 placeholder:text-slate-500 dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:placeholder:text-slate-400"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
           />
         </div>
         <Button type="submit" variant="outline" className="h-8">
           Search
         </Button>
-        {searchQuery && (
+        {query && (
           <Button
             type="button"
             variant="ghost"
             onClick={() => {
-              setSearchQuery("");
-              fetchArticles(undefined, activeTopic);
+              setSearchText("");
+              setQuery("");
             }}
           >
             Clear
@@ -228,7 +244,7 @@ export default function ArticlesPage() {
           onClick={() => setActiveTopic("ALL")}
           className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
             activeTopic === "ALL"
-              ? "bg-orange-600 text-white border-transparent shadow-xs"
+              ? "bg-orange-700 text-white border-transparent shadow-xs"
               : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:text-slate-200"
           }`}
         >
@@ -254,24 +270,31 @@ export default function ArticlesPage() {
         })}
       </div>
 
-      {!loading && (
+      {data && (
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          Showing{" "}
-          <span className="text-slate-900 dark:text-white font-semibold">
-            {filtered.length}
-          </span>{" "}
-          articles
+          {total === undefined
+            ? `${filtered.length} found for "${query}". Skipped articles are left out.`
+            : total > filtered.length
+              ? `Showing the newest ${filtered.length} of ${total} articles.`
+              : `Showing ${filtered.length} articles.`}
         </p>
       )}
 
       <div className="space-y-4">
-        {loading ? (
+        {isLoading ? (
           <p className="text-slate-600 dark:text-slate-400">
             Loading articles...
           </p>
+        ) : !data ? (
+          <LoadError
+            message={getApiErrorMessage(error, "Couldn't load the articles.")}
+            onRetry={refetch}
+          />
         ) : filtered.length === 0 ? (
           <p className="text-slate-600 dark:text-slate-400">
-            No articles found for this topic.
+            {activeTopic === "ALL"
+              ? "No articles found."
+              : "No articles found for this topic."}
           </p>
         ) : (
           filtered.map((article) => (
@@ -279,11 +302,11 @@ export default function ArticlesPage() {
               key={article.id}
               className="p-4 rounded-xl bg-white border border-slate-200 hover:border-slate-300 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:hover:border-slate-700 dark:shadow-none flex flex-col md:flex-row gap-4 justify-between items-start transition-colors"
             >
-              <div className="space-y-2 flex-1">
+              <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <Link
                     href={`/dashboard/articles/${article.id}`}
-                    className="hover:underline flex-1"
+                    className="hover:underline flex-1 basis-60"
                   >
                     <h3 className="font-semibold text-lg text-slate-900 dark:text-white leading-snug">
                       {article.title}
@@ -292,7 +315,9 @@ export default function ArticlesPage() {
                   <div className="flex items-center gap-2 flex-shrink-0">
                     {(article.topic || article.analysis?.eventCategory) && (
                       <TopicBadge
-                        topic={article.topic || article.analysis?.eventCategory}
+                        topic={
+                          article.topic || article.analysis?.eventCategory || ""
+                        }
                       />
                     )}
                     <StatusBadge status={article.status} />
@@ -304,7 +329,7 @@ export default function ArticlesPage() {
                     "No content available."}
                 </p>
 
-                <div className="flex items-center gap-4 text-xs text-slate-500 pt-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400 pt-2">
                   {article.source && (
                     <span className="flex items-center gap-1">
                       <Hash className="h-3 w-3" /> {article.source.name}
@@ -320,21 +345,21 @@ export default function ArticlesPage() {
                     href={article.externalUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-1 text-orange-600 dark:text-orange-400 hover:underline"
+                    className="flex items-center gap-1 py-1 text-orange-700 dark:text-orange-400 hover:underline"
                   >
                     <ExternalLink className="h-3 w-3" /> Original Source
                   </a>
                 </div>
               </div>
 
-              <div className="flex md:flex-col gap-2 min-w-[130px] w-full md:w-auto">
+              <div className="grid w-full shrink-0 grid-cols-3 gap-2 md:w-32 md:grid-cols-1">
                 <Link
                   href={`/dashboard/articles/${article.id}`}
                   className="w-full"
                 >
                   <Button
                     size="sm"
-                    className="w-full bg-orange-600 hover:bg-orange-500 text-white font-medium border-0"
+                    className="w-full bg-orange-700 hover:bg-orange-800 text-white font-medium border-0"
                   >
                     View Details
                   </Button>

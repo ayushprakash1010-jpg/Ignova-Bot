@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import { AiNewsHunterCron } from '../sources/application/ai-news-hunter.cron';
 import { OriginalContentCron } from '../content/application/original-content.cron';
+import { DailySummaryCron } from '../daily-summary/application/daily-summary.cron';
 import {
   JobName,
   JobResult,
@@ -55,8 +56,9 @@ export class JobCatchUpService
     private readonly jobRuns: JobRunService,
     newsHunter: AiNewsHunterCron,
     playbookCron: OriginalContentCron,
+    summaryCron: DailySummaryCron,
   ) {
-    // Same times as the @Cron decorators on these two jobs.
+    // Same times as the @Cron decorators on these jobs.
     this.dailyJobs = [
       {
         job: 'hunter',
@@ -67,6 +69,12 @@ export class JobCatchUpService
         job: 'playbooks',
         dueAt: { hour: 9 },
         work: () => playbookCron.generateDailyPlaybooks(),
+      },
+      // Last, so it reports on the two above.
+      {
+        job: 'summary',
+        dueAt: { hour: 10 },
+        work: () => summaryCron.sendSummary(),
       },
     ];
   }

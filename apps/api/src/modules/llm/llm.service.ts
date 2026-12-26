@@ -1,10 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  GeminiProvider,
-  GroundedResearch,
-  LlmOptions,
-} from './providers/gemini.provider';
+import { GeminiProvider, LlmOptions } from './providers/gemini.provider';
 import { OpenAiProvider } from './providers/openai.provider';
 import { z } from 'zod';
 
@@ -62,14 +58,6 @@ export class LlmService {
       }
     }
     return this.geminiProvider.generateText(prompt, options);
-  }
-
-  /** Throws when Google Search is unavailable or finds nothing; never guesses. */
-  async generateGroundedResearch(
-    prompt: string,
-    options?: LlmOptions,
-  ): Promise<GroundedResearch> {
-    return this.geminiProvider.generateGroundedResearch(prompt, options);
   }
 
   async embed(text: string): Promise<number[]> {

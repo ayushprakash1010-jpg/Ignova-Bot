@@ -1,9 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { ArticleTopic, Prisma } from '@prisma/client';
-import { PostQuality, reviewScore } from '@ignova/shared-types';
+import { ArticleTopic, ContentStatus, Prisma } from '@prisma/client';
+import { PostQuality, RejectReason, reviewScore } from '@ignova/shared-types';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import type { WrittenDrafts } from '../application/draft-writer.service';
-import { countFixes } from '../domain/post-checks';
+import { qualityRank } from '../domain/draft-rank';
 
 export type DraftDetail = Awaited<ReturnType<ContentRepository['findById']>>;
 
@@ -17,11 +17,9 @@ function qualityColumns(quality: PostQuality) {
 
 /** Index of the post to show first: fewest serious problems, then best score. */
 function bestVariant(variants: WrittenDrafts['variants']): number {
-  const rank = ({ quality }: WrittenDrafts['variants'][number]) =>
-    (quality.review ? reviewScore(quality.review) : 0) -
-    countFixes(quality.issues) * 1000;
   return variants.reduce(
-    (best, variant, i) => (rank(variant) > rank(variants[best]) ? i : best),
+    (best, { quality }, i) =>
+      qualityRank(quality) > qualityRank(variants[best].quality) ? i : best,
     0,
   );
 }
@@ -83,7 +81,7 @@ export class ContentRepository {
   async findMany(params: {
     skip?: number;
     take?: number;
-    status?: any;
+    status?: ContentStatus;
     articleId?: string;
     topicKey?: ArticleTopic;
     sourceType?: string;
@@ -111,18 +109,24 @@ export class ContentRepository {
       omit: { sourceNotes: true },
       include: {
         article: {
-          include: {
-            source: true,
-            analysis: true,
+          select: {
+            title: true,
+            imageUrl: true,
+            topic: true,
+            source: { select: { name: true } },
+            analysis: { select: { impactScore: true } },
           },
         },
         cluster: {
-          include: {
-            articles: { include: { source: true } },
+          select: {
+            theme: true,
+            articles: {
+              select: { id: true, source: { select: { name: true } } },
+            },
           },
         },
-        trend: true,
-        topic: true,
+        trend: { select: { name: true } },
+        topic: { select: { name: true } },
         versions: { orderBy: { versionNumber: 'desc' } },
       },
     });
@@ -156,11 +160,41 @@ export class ContentRepository {
     return draft;
   }
 
-  async updateStatus(id: string, status: any) {
+  async updateStatus(
+    id: string,
+    status: ContentStatus,
+    rejection: { reason?: RejectReason; note?: string } = {},
+  ) {
+    const isRejected = status === 'REJECTED';
     return this.prisma.contentDraft.update({
       where: { id },
-      data: { status },
+      data: {
+        status,
+        rejectReason: isRejected ? (rejection.reason ?? null) : null,
+        rejectNote: isRejected ? rejection.note?.trim() || null : null,
+        rejectedAt: isRejected ? new Date() : null,
+      },
     });
+  }
+
+  /** The draft below this one in the queue. After the last comes the first. */
+  async findNextId(
+    id: string,
+    filters: { status: ContentStatus; topicKey?: ArticleTopic },
+  ): Promise<string | null> {
+    const current = await this.prisma.contentDraft.findUnique({
+      where: { id },
+      select: { createdAt: true },
+    });
+    if (!current) throw new NotFoundException(`Draft ${id} not found`);
+    const find = (createdAt?: Prisma.DateTimeFilter) =>
+      this.prisma.contentDraft.findFirst({
+        where: { ...filters, id: { not: id }, createdAt },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+    const next = (await find({ lt: current.createdAt })) ?? (await find());
+    return next?.id ?? null;
   }
 
   async selectVersion(draftId: string, versionId: string) {

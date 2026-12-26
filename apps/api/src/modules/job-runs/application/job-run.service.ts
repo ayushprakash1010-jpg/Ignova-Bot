@@ -11,6 +11,7 @@ export const JOB_NAMES = [
   'crawl',
   'clusters',
   'trends',
+  'summary',
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 

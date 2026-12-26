@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { REQUEST_TIMEOUT_KEY } from '../../../common/decorators/request-timeout.decorator';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
 import { ContentController } from './content.controller';
@@ -53,6 +52,7 @@ function setup(draft: Record<string, unknown> = {}) {
     prisma as any,
     eventEmitter as any,
     infographics as any,
+    {} as any, // today
   );
   return {
     controller,
@@ -67,24 +67,16 @@ function setup(draft: Record<string, unknown> = {}) {
 }
 
 describe('ContentController.updateStatus', () => {
-  it('refuses statuses the scheduler owns, and unknown ones', async () => {
-    const { controller, repository } = setup();
-
-    for (const status of ['PUBLISHED', 'SCHEDULED', 'bogus', undefined]) {
-      await expect(
-        controller.updateStatus('draft-1', { status: status as never }),
-      ).rejects.toThrow(BadRequestException);
-    }
-    expect(repository.findById).not.toHaveBeenCalled();
-    expect(repository.updateStatus).not.toHaveBeenCalled();
-  });
-
   it('approves a draft and announces it', async () => {
     const { controller, repository, eventEmitter, prisma } = setup();
 
     await controller.updateStatus('draft-1', { status: 'APPROVED' });
 
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'APPROVED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'APPROVED',
+      expect.anything(),
+    );
     expect(eventEmitter.emit).toHaveBeenCalledWith('draft.approved', {
       draftId: 'draft-1',
     });
@@ -127,7 +119,11 @@ describe('ContentController.updateStatus', () => {
     await controller.updateStatus('draft-1', { status: 'ARCHIVED' });
 
     expect(repository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'ARCHIVED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'ARCHIVED',
+      expect.anything(),
+    );
   });
 
   it('cancels the failed post when its draft is rejected', async () => {
@@ -135,9 +131,17 @@ describe('ContentController.updateStatus', () => {
       scheduledPost: { id: 'post-1', status: 'FAILED' },
     });
 
-    await controller.updateStatus('draft-1', { status: 'REJECTED' });
+    await controller.updateStatus('draft-1', {
+      status: 'REJECTED',
+      rejectReason: 'OLD_NEWS',
+      rejectNote: 'We posted this in October.',
+    });
 
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'REJECTED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'REJECTED',
+      { reason: 'OLD_NEWS', note: 'We posted this in October.' },
+    );
     expect(prisma.scheduledPost.update).toHaveBeenCalledWith({
       where: { id: 'post-1' },
       data: { status: 'CANCELED' },
@@ -151,7 +155,11 @@ describe('ContentController.updateStatus', () => {
 
     await controller.updateStatus('draft-1', { status: 'APPROVED' });
 
-    expect(repository.updateStatus).toHaveBeenCalledWith('draft-1', 'APPROVED');
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      'draft-1',
+      'APPROVED',
+      expect.anything(),
+    );
     expect(prisma.scheduledPost.update).not.toHaveBeenCalled();
   });
 });
@@ -172,9 +180,6 @@ describe('ContentController text endpoints', () => {
         quality: { issues, review: null },
       },
     );
-    await expect(
-      controller.addVersion('draft-1', { content: '  ' }),
-    ).rejects.toThrow(BadRequestException);
   });
 
   it('rewrites from the saved source and checks the result against it', async () => {

@@ -13,16 +13,28 @@ import { ContentRepository } from '../infrastructure/content.repository';
 import { FeedbackService } from '../../feedback/application/feedback.service';
 import { DraftQualityService } from '../application/draft-quality.service';
 import { InfographicService } from '../application/infographic.service';
+import { TodayService } from '../application/today.service';
 import {
   DraftWriterService,
   cleanModelText,
 } from '../application/draft-writer.service';
+import {
+  AddVersionDto,
+  DraftFeedbackDto,
+  DraftsQueryDto,
+  GenerateCustomDto,
+  NextDraftQueryDto,
+  RewriteDraftDto,
+  SelectVersionDto,
+  UpdateCarouselDto,
+  UpdateDraftStatusDto,
+  UpdateImageDto,
+} from '../application/dtos/draft.dto';
 import { ReviewPostDto } from '../application/dtos/review-post.dto';
 import { draftCoverUrl, postImageUrl } from '../domain/cover';
 import { LlmService } from '../../llm/llm.service';
 import { ObservabilityService } from '../../observability/observability.service';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
-import type { RewriteMode } from '../../prompts/templates/writer/rewrite.v1';
 import { ArticleExtractorService } from '../../sources/application/article-extractor.service';
 import { resolvePublisher } from '../../sources/domain/publisher';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
@@ -32,29 +44,13 @@ import { RequestTimeout } from '../../../common/decorators/request-timeout.decor
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { toPublicImageUrl, webBaseUrl } from '../../../common/utils/cover-url';
 import { UserRole } from '@ignova/shared-types';
-import { ArticleTopic } from '@prisma/client';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
-/** Draft statuses an editor can set directly. */
-const MANUAL_DRAFT_STATUSES = [
-  'DRAFT',
-  'REVIEWING',
-  'APPROVED',
-  'REJECTED',
-  'ARCHIVED',
-] as const;
-type ManualDraftStatus = (typeof MANUAL_DRAFT_STATUSES)[number];
-
-const REWRITE_MODES: readonly RewriteMode[] = [
-  'sharpen-hook',
-  'concise-mobile',
-  'add-india-case',
-  'convert-playbook',
-  'custom',
-];
 const REWRITE_PROMPT_KEY = 'draft-rewrite';
+/** The column's length; a web page's title can be longer. */
+const MAX_TOPIC_NAME = 255;
 /** Writing a draft takes up to three AI calls in a row. */
-const WRITE_TIMEOUT_MS = 90_000;
+export const WRITE_TIMEOUT_MS = 90_000;
 
 @Controller('content')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -71,28 +67,36 @@ export class ContentController {
     private readonly prisma: PrismaService,
     private readonly eventEmitter: EventEmitter2,
     private readonly infographics: InfographicService,
+    private readonly today: TodayService,
   ) {}
 
   @Get('drafts')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async getDrafts(
-    @Query('skip') skip?: string,
-    @Query('take') take?: string,
-    @Query('status') status?: string,
-    @Query('topicKey') topicKey?: ArticleTopic,
-    @Query('sourceType') sourceType?: string,
+  async getDrafts(@Query() query: DraftsQueryDto) {
+    const { skip, take, limit, status, topicKey, sourceType } = query;
+    return this.repository.findMany({
+      skip,
+      take: take ?? limit,
+      status,
+      topicKey,
+      sourceType,
+    });
+  }
+
+  /** The best drafts to review now, a few per topic. */
+  @Get('today')
+  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  async getToday() {
+    return this.today.getToday();
+  }
+
+  @Get('drafts/:id/next')
+  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  async getNextDraft(
+    @Param('id') id: string,
+    @Query() filters: NextDraftQueryDto,
   ) {
-    try {
-      return await this.repository.findMany({
-        skip: skip ? parseInt(skip, 10) : 0,
-        take: take ? parseInt(take, 10) : 20,
-        status,
-        topicKey,
-        sourceType,
-      });
-    } catch (e: any) {
-      throw new BadRequestException(`Failed to fetch drafts: ${e.message}`);
-    }
+    return { id: await this.repository.findNextId(id, filters) };
   }
 
   @Get('drafts/:id')
@@ -119,13 +123,7 @@ export class ContentController {
 
   @Post('drafts/:id/versions')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async addVersion(
-    @Param('id') id: string,
-    @Body() body: { content: string; generatedBy?: string },
-  ) {
-    if (!body?.content?.trim()) {
-      throw new BadRequestException('content is required');
-    }
+  async addVersion(@Param('id') id: string, @Body() body: AddVersionDto) {
     const draft = await this.repository.findById(id);
     const issues = await this.qualityService.check(draft, body.content);
     return this.repository.addVersion(draft, {
@@ -146,23 +144,14 @@ export class ContentController {
 
   @Put('drafts/:id/select-version')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async selectVersion(
-    @Param('id') id: string,
-    @Body() body: { versionId: string },
-  ) {
-    if (!body?.versionId) {
-      throw new BadRequestException('versionId is required');
-    }
+  async selectVersion(@Param('id') id: string, @Body() body: SelectVersionDto) {
     return this.repository.selectVersion(id, body.versionId);
   }
 
   @Put('drafts/:id/image')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async updateImage(
-    @Param('id') id: string,
-    @Body() body: { customImageUrl: string | null },
-  ) {
-    if (!body?.customImageUrl) {
+  async updateImage(@Param('id') id: string, @Body() body: UpdateImageDto) {
+    if (!body.customImageUrl) {
       return this.repository.updateCustomImage(id, null);
     }
     // Make.com and LinkedIn download the image, so its address must be public.
@@ -179,7 +168,7 @@ export class ContentController {
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async updateCarousel(
     @Param('id') id: string,
-    @Body() body: { carouselPdfUrl: string | null },
+    @Body() body: UpdateCarouselDto,
   ) {
     return this.repository.updateCarouselPdf(id, body.carouselPdfUrl ?? null);
   }
@@ -188,16 +177,8 @@ export class ContentController {
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async updateStatus(
     @Param('id') id: string,
-    @Body() body: { status: ManualDraftStatus },
+    @Body() { status, rejectReason, rejectNote }: UpdateDraftStatusDto,
   ) {
-    const status = body?.status;
-    // SCHEDULED and PUBLISHED are set by the scheduler, never by hand.
-    if (!MANUAL_DRAFT_STATUSES.includes(status)) {
-      throw new BadRequestException(
-        `status must be one of: ${MANUAL_DRAFT_STATUSES.join(', ')}`,
-      );
-    }
-
     const draft = await this.repository.findById(id);
     // Scheduling owns these states: changing them here would leave the draft
     // out of step with its scheduled post.
@@ -221,7 +202,10 @@ export class ContentController {
       throw new BadRequestException('Cannot approve a draft with no versions');
     }
 
-    const updated = await this.repository.updateStatus(id, status);
+    const updated = await this.repository.updateStatus(id, status, {
+      reason: rejectReason,
+      note: rejectNote,
+    });
     // A failed post whose draft is dropped leaves the Calendar and the
     // failed-posts count instead of waiting for a retry that won't come.
     if (
@@ -243,7 +227,7 @@ export class ContentController {
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async captureFeedback(
     @Param('id') id: string,
-    @Body() body: { originalText: string; editedText: string },
+    @Body() body: DraftFeedbackDto,
   ) {
     const draft = await this.repository.findById(id);
     return this.feedbackService.captureFeedback(
@@ -257,14 +241,7 @@ export class ContentController {
   @Post('drafts/:id/rewrite')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   @RequestTimeout(WRITE_TIMEOUT_MS)
-  async rewriteDraft(
-    @Param('id') id: string,
-    @Body()
-    body: { content: string; mode: RewriteMode; customInstruction?: string },
-  ) {
-    if (!body?.content) {
-      throw new BadRequestException('content is required');
-    }
+  async rewriteDraft(@Param('id') id: string, @Body() body: RewriteDraftDto) {
     const draft = await this.repository.findById(id);
     const prompt = this.promptService.getActive(REWRITE_PROMPT_KEY);
 
@@ -279,7 +256,7 @@ export class ContentController {
       () =>
         this.llm.generateText(
           this.promptService.render(prompt, {
-            mode: REWRITE_MODES.includes(body.mode) ? body.mode : 'custom',
+            mode: body.mode,
             customInstruction: body.customInstruction,
             content: body.content,
             sourceText: this.repository.sourceTextFor(draft),
@@ -296,16 +273,8 @@ export class ContentController {
   @Post('generate-custom')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   @RequestTimeout(WRITE_TIMEOUT_MS)
-  async generateCustomDraft(
-    @Body()
-    body: {
-      title: string;
-      topicKey: ArticleTopic;
-      notes?: string;
-      url?: string;
-    },
-  ) {
-    if (!body?.title && !body?.url && !body?.notes) {
+  async generateCustomDraft(@Body() body: GenerateCustomDto) {
+    if (!body.title && !body.url && !body.notes) {
       throw new BadRequestException(
         'Provide at least a title, notes, or source URL',
       );
@@ -345,7 +314,10 @@ export class ContentController {
     }
 
     const topicRecord = await this.prisma.contentTopic.create({
-      data: { name: resolvedTitle, isActive: false },
+      data: {
+        name: resolvedTitle.slice(0, MAX_TOPIC_NAME),
+        isActive: false,
+      },
     });
 
     return this.repository.createDraftWithVersions({

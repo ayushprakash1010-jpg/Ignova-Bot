@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowRight, Layers } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -12,45 +12,62 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Layers } from "lucide-react";
-import apiClient from "@/lib/api/api-client";
+import { LoadError } from "@/components/load-error";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+
+interface Cluster {
+  id: string;
+  /** Null until the story is written. */
+  theme: string | null;
+  synthesisText: string | null;
+  status: "FORMING" | "READY" | "PROCESSED";
+  lastArticleAt: string;
+  firstArticleTitle: string | null;
+  /** The post written about it, if there is one. */
+  draftId: string | null;
+  _count: { articles: number };
+}
+
+const STATES: Record<Cluster["status"], { label: string; note: string }> = {
+  FORMING: {
+    label: "Collecting",
+    note: "Still collecting related articles. It closes when no new one arrives for a while.",
+  },
+  READY: { label: "Story written", note: "" },
+  PROCESSED: {
+    label: "Closed",
+    note: "Closed without a story: too few strong articles were about the same news.",
+  },
+};
 
 export default function ClustersPage() {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [clusters, setClusters] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function fetchClusters() {
-      setLoading(true);
-      try {
-        const res = await apiClient.get(`/clusters`);
-        setClusters(res.data || res);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchClusters();
-  }, []);
+  const {
+    data: clusters,
+    isLoading,
+    error,
+    refetch,
+  } = useApiGet<Cluster[]>("/clusters?take=60");
 
   return (
-    <div className="flex-1 space-y-4 p-8 pt-6">
-      <div className="flex items-center justify-between space-y-2">
-        <h2 className="text-3xl font-bold tracking-tight">Story Clusters</h2>
+    <div className="flex-1 space-y-4 p-4 pt-6 md:p-8 md:pt-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">Story Clusters</h1>
+        <p className="text-muted-foreground mt-1">
+          Articles about the same news, grouped automatically. A group with
+          enough strong articles becomes one story.
+        </p>
       </div>
-      <p className="text-muted-foreground mb-6">
-        AI automatically groups related news articles over a 72-hour window and
-        synthesizes them into comprehensive stories.
-      </p>
 
-      {loading ? (
-        <div>Loading clusters...</div>
+      {isLoading ? (
+        <p className="py-8 text-muted-foreground">Loading clusters...</p>
+      ) : !clusters ? (
+        <LoadError
+          message={getApiErrorMessage(error, "Couldn't load the clusters.")}
+          onRetry={refetch}
+        />
       ) : clusters.length === 0 ? (
-        <div className="text-muted-foreground py-8">
-          No story clusters found.
-        </div>
+        <p className="text-muted-foreground py-8">No story clusters yet.</p>
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {clusters.map((cluster) => (
@@ -62,15 +79,16 @@ export default function ClustersPage() {
                       cluster.status === "READY" ? "default" : "secondary"
                     }
                   >
-                    {cluster.status}
+                    {STATES[cluster.status].label}
                   </Badge>
-                  <div className="flex items-center text-xs text-muted-foreground bg-muted px-2 py-1 rounded-full">
+                  <span className="flex items-center text-xs text-muted-foreground bg-muted px-2 py-1 rounded-full">
                     <Layers className="w-3 h-3 mr-1" />
-                    {cluster._count?.articles || cluster.articleCount} articles
-                  </div>
+                    {cluster._count.articles}{" "}
+                    {cluster._count.articles === 1 ? "article" : "articles"}
+                  </span>
                 </div>
                 <CardTitle className="text-lg leading-tight">
-                  {cluster.theme || "Forming Cluster..."}
+                  {cluster.theme || cluster.firstArticleTitle || "Untitled"}
                 </CardTitle>
                 <CardDescription className="text-xs mt-1">
                   Last article:{" "}
@@ -78,30 +96,30 @@ export default function ClustersPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex-1">
-                {cluster.synthesisText ? (
-                  <p className="text-sm text-muted-foreground line-clamp-4">
-                    {cluster.synthesisText}
-                  </p>
-                ) : (
-                  <div className="flex h-full items-center justify-center border-2 border-dashed rounded-md p-4 text-sm text-muted-foreground">
-                    Waiting for AI synthesis...
-                  </div>
-                )}
+                <p className="text-sm text-muted-foreground line-clamp-4">
+                  {cluster.synthesisText || STATES[cluster.status].note}
+                </p>
               </CardContent>
-              <CardFooter className="pt-4 border-t">
-                {/* Normally we'd link to a cluster detail page, but for now we just link to the content queue if it's ready */}
-                {cluster.status === "READY" ? (
-                  <Link href="/dashboard/content" className="w-full">
-                    <Button className="w-full" variant="outline">
-                      View Generated Post
-                    </Button>
-                  </Link>
-                ) : (
-                  <Button disabled className="w-full" variant="ghost">
-                    Processing
+              {cluster.draftId ? (
+                <CardFooter className="pt-4 border-t">
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    nativeButton={false}
+                    render={
+                      <Link href={`/dashboard/content/${cluster.draftId}`} />
+                    }
+                  >
+                    Open its post <ArrowRight className="ml-1 h-3.5 w-3.5" />
                   </Button>
-                )}
-              </CardFooter>
+                </CardFooter>
+              ) : (
+                cluster.status === "READY" && (
+                  <CardFooter className="pt-4 border-t text-xs text-muted-foreground">
+                    No open post about this story.
+                  </CardFooter>
+                )
+              )}
             </Card>
           ))}
         </div>

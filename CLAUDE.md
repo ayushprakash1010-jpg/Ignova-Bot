@@ -58,24 +58,27 @@ The flow combines BullMQ queues (names in `infrastructure/queue/queue.constants.
 
 ### Scheduling: internal vs. external cron
 
-Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_CRON === 'true'`. When it is true, the job does nothing, and the work is triggered instead by `POST /api/v1/internal/cron/:job` (`publish | hunter | playbooks | crawl | clusters | trends`) with an `X-Cron-Secret` header. That endpoint returns `202` right away, runs the job asynchronously, and de-duplicates concurrent runs in memory. The callers are cron-job.org (see `CRON_SETUP.md`) or the manual `.github/workflows/cron-triggers.yml`. If you add a scheduled job, add both the guard and a case in `internal-cron.controller.ts`.
+Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_CRON === 'true'`. When it is true, the job does nothing, and the work is triggered instead by `POST /api/v1/internal/cron/:job` (`publish | hunter | playbooks | crawl | clusters | trends | summary`) with an `X-Cron-Secret` header. That endpoint returns `202` right away, runs the job asynchronously, and de-duplicates concurrent runs in memory. The callers are cron-job.org (see `CRON_SETUP.md`) or the manual `.github/workflows/cron-triggers.yml`. If you add a scheduled job, add the guard, a case in `internal-cron.controller.ts`, its name in `JOB_NAMES` and a label in `system-status.service.ts`, and run it through `JobRunService`. `DailySummaryCron` (10:00 IST) reports on the others and posts to `HEALTH_SUMMARY_WEBHOOK_URL` when that is set. Render Free blocks SMTP.
 
 ### LLM and prompts
 
-- `LlmService` (`modules/llm`) uses Gemini by default. OpenAI is used only when `PREFERRED_LLM_PROVIDER=openai` and a real key is set, and it falls back to Gemini on errors. Embeddings and grounded research always use Gemini. Structured output is validated with **zod** schemas (`generateStructured(prompt, schema)`). Models come from `GEMINI_MODEL_FAST` / `GEMINI_MODEL_SMART`.
+- `LlmService` (`modules/llm`) uses Gemini by default. OpenAI is used only when `PREFERRED_LLM_PROVIDER=openai` and a real key is set, and it falls back to Gemini on errors. Embeddings always use Gemini. Playbooks are researched without a search model: `PlaybookResearchService` copies passages from stored articles and Google News results and checks each one against the article. Structured output is validated with **zod** schemas (`generateStructured(prompt, schema)`). Models come from `GEMINI_MODEL_FAST` / `GEMINI_MODEL_SMART`.
 - Prompts are versioned TS template functions in `modules/prompts/templates/**`, registered by key in `prompts/infrastructure/prompt-registry.ts`. To add or modify a prompt, add a new version file and register it there. Run untrusted article text through `common/utils/prompt-sanitizer.ts`.
 
 ### Runtime config and conventions
 
 - Feature flags and tunable thresholds are `SystemSetting` rows (for example `feature.semantic_dedup`, `config.analysis_threshold`), seeded in `prisma/seed.ts`. They are read through `SettingsCacheService`, an in-process cache with a 5-minute TTL that assumes a single instance.
-- Global `ValidationPipe` has `whitelist` and `forbidNonWhitelisted`, so DTOs must declare every accepted field with class-validator decorators.
+- Global `ValidationPipe` has `whitelist` and `forbidNonWhitelisted`, so DTOs must declare every accepted field with class-validator decorators. `common/dto/request-dtos.spec.ts` fails when an endpoint takes a body or query without a DTO.
 - `ResponseTransformInterceptor` wraps responses as `{ data, ... }`. Paginated responses that already have `{ data, meta }` pass through unchanged. On the web side, the axios response interceptor already returns `response.data`, which is that envelope, so callers read `.data` from it once.
 - Auth: JWT access/refresh via Passport, with `JwtAuthGuard` + `RolesGuard` and the `@CurrentUser()` / `@Roles()` decorators. Revoked tokens are stored in the DB. OAuth tokens (LinkedIn) are encrypted at rest with `OAUTH_TOKEN_ENCRYPTION_KEY` (`common/encryption`).
-- Outbound fetches of user-supplied URLs must go through `SsrfGuardService`.
+- Outbound reads of user-supplied URLs, feeds and article pages must use `SsrfGuardService.fetch`, which also checks every redirect.
+- CORS (`common/http/cors.ts`) allows the web app, `FRONTEND_URL`, localhost:3000 and the comma-separated `CORS_ORIGINS`.
 - Bull Board is mounted at `/admin/queues` behind basic auth.
 
 ## Web architecture
 
 - `/dashboard/*` pages (articles, content, clusters, trends, calendar, sources, analytics, settings) are client pages that call the API through `src/lib/api/api-client.ts`. That is an axios client that attaches the NextAuth session `accessToken`, cached for 60s.
+- `/dashboard/today` is the editors' main screen: `GET /content/today` returns the best drafts of each topic. Its one-key shortcuts go through `lib/review-shortcuts.ts`, which ignores typing areas and open dialogs. Rejecting stores a reason (`REJECT_REASONS` in `@ignova/shared-types`), and `RejectLessonsService` passes the writing-related ones to the writer prompts.
+- Load data with `useApiGet` and show `LoadError` when it fails, never zeros or an empty list. Colored text and buttons with white text use the 700 shades (`bg-orange-700`): the 600 shades fail WCAG AA contrast.
 - `auth.ts` (root of `apps/web`) supports NextAuth Credentials, which calls the Nest `/auth/login` + `/auth/me`, and LinkedIn OAuth. `src/middleware.ts` protects `/dashboard/*` and renews the session token. The image routes under `api/` check the login themselves (`src/lib/auth/with-login.ts`).
 - Visual asset generation runs in Next route handlers: `api/og`, `api/generate-carousel` (Satori + `pdf-lib` PDF), `api/generate-infographic`, `api/generate-image`, and `api/upload` (Vercel Blob). Brand styling for these comes from `@ignova/shared-types` `brand.config.ts`.

@@ -111,7 +111,7 @@ describe('DraftWriterService', () => {
         .mockReturnValue('Tone: direct and practical.'),
     };
     const feedbackService = {
-      getFeedbackContext: jest.fn().mockResolvedValue(''),
+      getFeedbackContext: jest.fn().mockResolvedValue('Rule 1: be brief.'),
     };
 
     service = new DraftWriterService(
@@ -123,10 +123,23 @@ describe('DraftWriterService', () => {
       quality as any,
       styleExamples as any,
       variety as any,
+      {
+        forTopic: jest.fn().mockResolvedValue('The opening was weak.'),
+      } as any,
     );
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it('tells the writer about corrections and rejected drafts', async () => {
+    modelReturns([cleanPost]);
+
+    await service.write(newsRequest);
+
+    expect(llm.generateStructured.mock.calls[0][0]).toContain(
+      'Rule 1: be brief.\n\nThe opening was weak.',
+    );
+  });
 
   it('writes with the topic prompt, then has the posts reviewed', async () => {
     modelReturns([cleanPost, '   ']);

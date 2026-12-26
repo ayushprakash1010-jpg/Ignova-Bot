@@ -248,6 +248,10 @@ model ContentDraft {
   sourceNotes       String?           @map("source_notes")
   // Short headline for the cover image, written with the posts.
   coverHeadline     String?           @map("cover_headline") @db.VarChar(160)
+  // Why an editor turned the draft down, and when. Empty when the app did it.
+  rejectReason      String?           @map("reject_reason") @db.VarChar(30)
+  rejectNote        String?           @map("reject_note") @db.VarChar(500)
+  rejectedAt        DateTime?         @map("rejected_at") @db.Timestamptz(6)
   article           Article?          @relation(fields: [articleId], references: [id], onDelete: Cascade)
   topic             ContentTopic?     @relation(fields: [topicId], references: [id], onDelete: Cascade)
   brandVoice        BrandVoice?       @relation(fields: [brandVoiceId], references: [id])

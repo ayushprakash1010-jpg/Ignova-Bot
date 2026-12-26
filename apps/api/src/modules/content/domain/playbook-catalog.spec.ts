@@ -45,4 +45,14 @@ describe('PLAYBOOK_CATALOG', () => {
 
     expect(offending).toEqual([]);
   });
+
+  // Google News and Postgres both read these, so they stay simple: words and
+  // quoted phrases joined by OR.
+  it('has search terms both searches understand', () => {
+    const term = String.raw`(?:"[^"()]+"|[\w.]+)`;
+    const terms = new RegExp(`^${term}(?: OR ${term})+$`);
+    const wrong = PLAYBOOK_CATALOG.filter((e) => !terms.test(e.search));
+
+    expect(wrong.map((e) => e.search)).toEqual([]);
+  });
 });
