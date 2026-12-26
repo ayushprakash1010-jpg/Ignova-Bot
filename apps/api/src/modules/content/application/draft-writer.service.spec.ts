@@ -1,33 +1,14 @@
 import { Logger } from '@nestjs/common';
 import { IGNOVA_TOPICS } from '@ignova/shared-types';
-import { DraftQualityService } from './draft-quality.service';
 import {
   DraftWriterService,
   buildDraftsSchema,
   buildFactText,
-  dominantTopic,
-  resolveTopicKey,
 } from './draft-writer.service';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
 import { HOUSE_STYLE_EXAMPLES } from '../../prompts/templates/writer/house-style-examples';
 
 describe('draft writer helpers', () => {
-  it('resolves topic keys case-insensitively and falls back to Manufacturing in India', () => {
-    expect(resolveTopicKey('six_sigma')).toBe('SIX_SIGMA');
-    expect(resolveTopicKey('GENERAL')).toBe('MANUFACTURING_IN_INDIA');
-    expect(resolveTopicKey(undefined)).toBe('MANUFACTURING_IN_INDIA');
-  });
-
-  it('picks the most common valid topic, keeping the first one seen on a tie', () => {
-    expect(
-      dominantTopic(['LEAN_MANUFACTURING', 'SIX_SIGMA', 'SIX_SIGMA', null]),
-    ).toBe('SIX_SIGMA');
-    expect(dominantTopic(['IOT_IMPLEMENTATION', 'INDUSTRY_4_0'])).toBe(
-      'IOT_IMPLEMENTATION',
-    );
-    expect(dominantTopic([null, undefined, 'GENERAL'])).toBeUndefined();
-  });
-
   it('builds an output schema that only accepts the requested formats', () => {
     const schema = buildDraftsSchema([
       'Executive Brief',
@@ -40,25 +21,36 @@ describe('draft writer helpers', () => {
     expect(parse('Framework & Playbook')).toBe(false);
   });
 
-  it('joins the non-empty parts of the material into the fact text', () => {
+  it('checks facts against the publisher text when there is one', () => {
     expect(
       buildFactText({
         title: 'Title',
-        summary: '   ',
-        entities: { companies: ['Tata Motors'] },
-        sourceText: 'Body',
+        summary: 'Our own summary says 40%.',
+        entities: { metrics: ['40%'] },
+        originalText: 'The publisher wrote 14%.',
       }),
-    ).toBe('Title\n\n{"companies":["Tata Motors"]}\n\nBody');
+    ).toBe('The publisher wrote 14%.');
+    expect(
+      buildFactText({ title: 'Title', summary: '   ', sourceText: 'Body' }),
+    ).toBe('Title\n\nBody');
   });
 });
 
 describe('DraftWriterService', () => {
-  // The IoT house example passes the quality gate, so it needs no polish.
-  const strongPost = HOUSE_STYLE_EXAMPLES[2].content;
-  const weakPost = strongPost.replace(
+  // The IoT house example breaks no rule, so it needs no edit pass.
+  const cleanPost = HOUSE_STYLE_EXAMPLES[2].content;
+  const flaggedPost = cleanPost.replace(
     'Plenty of them never reach a second line.',
     'About 70% of them never reach a second line.',
   );
+  const review = {
+    usefulness: 4,
+    specificity: 3,
+    viewpoint: 4,
+    fit: 5,
+    voice: 3,
+    comment: 'Name the plant.',
+  };
   const newsRequest = {
     topicKey: 'IOT_IMPLEMENTATION',
     sourceKind: 'news' as const,
@@ -66,17 +58,38 @@ describe('DraftWriterService', () => {
     material: { sourceText: 'A plant connected its presses to the cloud.' },
   };
 
-  let llm: { generateStructured: jest.Mock; generateText: jest.Mock };
+  let llm: { generateStructured: jest.Mock };
   let observability: { trackRun: jest.Mock };
+  let quality: { reviewPosts: jest.Mock };
   let styleExamples: { getExamples: jest.Mock };
   let variety: { chooseFormats: jest.Mock; recentOpenings: jest.Mock };
   let service: DraftWriterService;
 
+  /** What the writer returns, then what the edit pass returns. */
+  const modelReturns = (contents: string[], edits?: string[]) => {
+    llm.generateStructured.mockResolvedValueOnce({
+      variants: contents.map((content) => ({
+        archetype: 'Shopfloor Contrarian',
+        content,
+      })),
+    });
+    if (edits) {
+      llm.generateStructured.mockResolvedValueOnce({
+        posts: edits.map((content, i) => ({ post: i + 1, content })),
+      });
+    }
+  };
+
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    llm = { generateStructured: jest.fn(), generateText: jest.fn() };
+    llm = { generateStructured: jest.fn() };
     observability = {
       trackRun: jest.fn((_run: unknown, fn: () => Promise<unknown>) => fn()),
+    };
+    quality = {
+      reviewPosts: jest.fn((posts: string[]) =>
+        Promise.resolve(posts.map(() => review)),
+      ),
     };
     styleExamples = {
       getExamples: jest.fn().mockResolvedValue(['Example post.']),
@@ -107,7 +120,7 @@ describe('DraftWriterService', () => {
       observability as any,
       brandVoiceService as any,
       feedbackService as any,
-      new DraftQualityService(),
+      quality as any,
       styleExamples as any,
       variety as any,
     );
@@ -115,13 +128,8 @@ describe('DraftWriterService', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('writes with the topic prompt and keeps drafts that pass the quality gate', async () => {
-    llm.generateStructured.mockResolvedValue({
-      variants: [
-        { archetype: 'Shopfloor Contrarian', content: strongPost },
-        { archetype: 'Executive Brief', content: '   ' },
-      ],
-    });
+  it('writes with the topic prompt, then has the posts reviewed', async () => {
+    modelReturns([cleanPost, '   ']);
 
     const result = await service.write({
       ...newsRequest,
@@ -132,15 +140,25 @@ describe('DraftWriterService', () => {
     expect(result).toMatchObject({
       topicKey: 'IOT_IMPLEMENTATION',
       promptKey: 'writer-iot-implementation',
-      promptVersion: 'v1',
+      promptVersion: 'v2',
       brandVoiceId: 'voice-1',
       factText:
         'Pilot goes live\n\nA plant connected its presses to the cloud.',
+      variants: [
+        {
+          archetype: 'Shopfloor Contrarian',
+          content: cleanPost,
+          quality: { issues: [], review },
+        },
+      ],
     });
-    expect(result.variants).toEqual([
-      { archetype: 'Shopfloor Contrarian', content: strongPost },
-    ]);
-    expect(llm.generateText).not.toHaveBeenCalled();
+    // One call to write; a clean post needs no edit pass.
+    expect(llm.generateStructured).toHaveBeenCalledTimes(1);
+    expect(quality.reviewPosts).toHaveBeenCalledWith([cleanPost], {
+      topicKey: 'IOT_IMPLEMENTATION',
+      sourceText: result.factText,
+      contextId: 'article-1',
+    });
     expect(styleExamples.getExamples).toHaveBeenCalledWith(
       'IOT_IMPLEMENTATION',
       2,
@@ -163,53 +181,113 @@ describe('DraftWriterService', () => {
     );
   });
 
-  it('polishes a draft with a figure missing from the source and keeps the better edit', async () => {
-    llm.generateStructured.mockResolvedValue({
-      variants: [{ archetype: 'Shopfloor Contrarian', content: weakPost }],
-    });
-    llm.generateText.mockResolvedValue('```\n' + strongPost + '\n```');
+  it('fixes every flagged post in one edit pass and leaves clean ones alone', async () => {
+    const otherFlagged = flaggedPost.replace('70%', '85%');
+    modelReturns(
+      [flaggedPost, cleanPost, otherFlagged],
+      ['```\n' + cleanPost + '\n```', cleanPost],
+    );
 
     const result = await service.write(newsRequest);
 
-    expect(llm.generateText).toHaveBeenCalledTimes(1);
-    expect(llm.generateText.mock.calls[0][0]).toContain(
-      "they don't appear in it: 70%",
+    expect(llm.generateStructured).toHaveBeenCalledTimes(2);
+    const [prompt] = llm.generateStructured.mock.calls[1];
+    expect(prompt).toContain('Not in the source, so check or remove: 70%.');
+    expect(prompt).toContain('Not in the source, so check or remove: 85%.');
+    expect(prompt.match(/<post>/g)).toHaveLength(2);
+    expect(result.variants.map((v) => v.content)).toEqual([
+      cleanPost,
+      cleanPost,
+      cleanPost,
+    ]);
+    expect(result.variants.every((v) => v.quality.issues.length === 0)).toBe(
+      true,
     );
-    expect(observability.trackRun).toHaveBeenCalledWith(
-      expect.objectContaining({ runType: 'draft-polish' }),
-      expect.any(Function),
-    );
-    expect(result.variants[0].content).toBe(strongPost);
   });
 
   it.each([
     [
-      'the edit is too short',
-      () => llm.generateText.mockResolvedValue('Too short.'),
+      'the edit drops most of the post',
+      () => modelReturns([flaggedPost], ['Too short.']),
     ],
     [
-      'the edit scores worse',
+      'the edit adds more problems',
       () =>
-        llm.generateText.mockResolvedValue(
-          "Exciting news! In today's fast-paced world this is a game-changer. ".repeat(
-            4,
-          ),
+        modelReturns(
+          [flaggedPost],
+          [`${flaggedPost}\n\nIt saved ₹9 crore, 95% of cost.`],
         ),
     ],
     [
-      'the polish call fails',
-      () => llm.generateText.mockRejectedValue(new Error('quota exceeded')),
+      'the edit pass fails',
+      () => {
+        modelReturns([flaggedPost]);
+        llm.generateStructured.mockRejectedValueOnce(
+          new Error('quota exceeded'),
+        );
+      },
     ],
-  ])('keeps the original draft when %s', async (_case, arrange) => {
-    llm.generateStructured.mockResolvedValue({
-      variants: [{ archetype: 'Shopfloor Contrarian', content: weakPost }],
-    });
+  ])('keeps the original, still flagged, when %s', async (_case, arrange) => {
     arrange();
 
     const result = await service.write(newsRequest);
 
-    expect(llm.generateText).toHaveBeenCalledTimes(1);
-    expect(result.variants[0].content).toBe(weakPost);
+    expect(result.variants[0].content).toBe(flaggedPost);
+    expect(result.variants[0].quality.issues).toEqual([
+      {
+        level: 'fix',
+        message: 'Not in the source, so check or remove: 70%.',
+      },
+    ]);
+  });
+
+  it('keeps the posts, unscored, when the AI review fails', async () => {
+    modelReturns([cleanPost]);
+    quality.reviewPosts.mockRejectedValue(new Error('quota exceeded'));
+
+    const result = await service.write(newsRequest);
+
+    expect(result.variants[0].quality).toEqual({ issues: [], review: null });
+  });
+
+  it('keeps a cover headline only when its numbers are in the source', async () => {
+    const headlineFrom = async (coverHeadline: string) => {
+      llm.generateStructured.mockResolvedValue({ variants: [], coverHeadline });
+      const { coverHeadline: kept } = await service.write({
+        ...newsRequest,
+        material: { sourceText: 'Scrap fell from 4% to 2% at the Pune plant.' },
+      });
+      return kept;
+    };
+
+    await expect(headlineFrom('"Scrap fell to 2%."')).resolves.toBe(
+      'Scrap fell to 2%',
+    );
+    await expect(headlineFrom('Scrap fell by 70%')).resolves.toBeUndefined();
+  });
+
+  it('passes on why the writer turned a story down', async () => {
+    llm.generateStructured.mockResolvedValue({
+      variants: [],
+      skipReason: ' A stock market story. ',
+    });
+
+    const result = await service.write(newsRequest);
+
+    expect(result.variants).toEqual([]);
+    expect(result.skipReason).toBe('A stock market story.');
+  });
+
+  it('ignores a skip reason that comes with posts', async () => {
+    llm.generateStructured.mockResolvedValue({
+      variants: [{ archetype: 'Shopfloor Contrarian', content: cleanPost }],
+      skipReason: 'n/a',
+    });
+
+    const result = await service.write(newsRequest);
+
+    expect(result.variants).toHaveLength(1);
+    expect(result.skipReason).toBeUndefined();
   });
 
   it('falls back to the default topic and formats for unknown values', async () => {
@@ -256,7 +334,7 @@ describe('DraftWriterService', () => {
       'IOT_IMPLEMENTATION',
       'news',
     );
-    expect(variety.recentOpenings).toHaveBeenCalledWith('IOT_IMPLEMENTATION');
+    expect(variety.recentOpenings).toHaveBeenCalledWith();
 
     const [prompt, schema] = llm.generateStructured.mock.calls[0];
     const accepts = (archetype: string) =>
@@ -265,7 +343,7 @@ describe('DraftWriterService', () => {
     expect(accepts('Framework & Playbook')).toBe(false);
     expect(prompt).toContain('2. "Mini Case Study"');
     expect(prompt).toContain(
-      '## Openings already used\nRecent posts started like this. Open differently.\n- Indian plants are adding shifts faster than they add supervisors.',
+      '- Indian plants are adding shifts faster than they add supervisors.',
     );
   });
 

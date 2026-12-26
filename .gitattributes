@@ -1,0 +1,12 @@
+# Keep LF in every checkout. Prettier expects it, and Windows checkouts with
+# core.autocrlf=true otherwise fail lint on every line.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary

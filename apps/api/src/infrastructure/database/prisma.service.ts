@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { SCHEMA_CHECK, SCHEMA_UPDATES } from './schema-updates';
 
 @Injectable()
 export class PrismaService
@@ -25,6 +26,7 @@ export class PrismaService
           `Auto-migration for publishing_channel: ${err.message}`,
         );
       });
+      await this.applySchemaUpdates();
 
       // Seed default settings only if missing so Settings UI edits persist across restarts
       const defaultSettings = [
@@ -54,6 +56,11 @@ export class PrismaService
           description: 'Max cluster drafts generated per IST day',
         },
         {
+          key: 'config.playbooks_per_day',
+          value: '2',
+          description: 'Playbook drafts written each morning',
+        },
+        {
           key: 'config.tier1_override_score',
           value: '9.0',
           description:
@@ -81,6 +88,20 @@ export class PrismaService
       this.logger.error('Failed to connect to database', error);
       throw error;
     }
+  }
+
+  /**
+   * Brings the database up to date with this version. If something the code
+   * needs is still missing afterwards, the start fails, and Render keeps the
+   * previous version running instead of a broken one.
+   */
+  private async applySchemaUpdates() {
+    for (const statement of SCHEMA_UPDATES) {
+      await this.$executeRawUnsafe(statement).catch((err) => {
+        this.logger.error(`Schema update failed: ${err.message}`);
+      });
+    }
+    await this.$queryRawUnsafe(SCHEMA_CHECK);
   }
 
   async onModuleDestroy() {

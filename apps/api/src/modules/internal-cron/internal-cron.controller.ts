@@ -17,14 +17,25 @@ import { CrawlSchedulerService } from '../sources/application/crawl-scheduler.se
 import { OriginalContentCron } from '../content/application/original-content.cron';
 import { ClusterFinalizationCron } from '../story-clustering/application/cluster-finalization.cron';
 import { TrendDetectionCron } from '../trend-detection/application/trend-detection.cron';
+import {
+  JOB_NAMES,
+  JobName,
+  JobOutcome,
+  JobResult,
+  JobRunService,
+} from '../job-runs/application/job-run.service';
+
+function isJobName(value: string): value is JobName {
+  return (JOB_NAMES as readonly string[]).includes(value);
+}
 
 @Controller('internal/cron')
 export class InternalCronController {
   private readonly logger = new Logger(InternalCronController.name);
-  private readonly runningJobs = new Set<string>();
 
   constructor(
     private readonly configService: ConfigService,
+    private readonly jobRuns: JobRunService,
     private readonly publisherCron: PublisherCron,
     private readonly newsHunter: AiNewsHunterCron,
     private readonly crawlScheduler: CrawlSchedulerService,
@@ -41,75 +52,69 @@ export class InternalCronController {
   ) {
     this.assertValidSecret(secret);
 
-    const allowed = [
-      'publish',
-      'hunter',
-      'playbooks',
-      'crawl',
-      'clusters',
-      'trends',
-    ];
-    if (!allowed.includes(job)) {
+    if (!isJobName(job)) {
       throw new BadRequestException(
-        `Unknown cron job "${job}". Allowed: ${allowed.join(', ')}`,
+        `Unknown cron job "${job}". Allowed: ${JOB_NAMES.join(', ')}`,
       );
     }
 
-    if (this.runningJobs.has(job)) {
-      return {
-        accepted: true,
-        job,
-        status: 'already_running',
-        timestamp: new Date().toISOString(),
-      };
+    const alreadyRunning = this.jobRuns.isRunning(job);
+    if (!alreadyRunning) {
+      // Answer 202 right away: cron-job.org gives up after 30 seconds, and jobs
+      // take longer. How the run ends is recorded and shown on the dashboard.
+      void this.dispatch(job);
     }
-
-    // Dispatch asynchronously and return 202 immediately so Render Free + cron-job.org 30s timeout never fails
-    this.runningJobs.add(job);
-    void this.runAsync(job).finally(() => {
-      this.runningJobs.delete(job);
-    });
 
     return {
       accepted: true,
       job,
-      status: 'dispatched',
+      status: alreadyRunning ? 'already_running' : 'dispatched',
       timestamp: new Date().toISOString(),
     };
   }
 
-  private async runAsync(job: string): Promise<void> {
+  private async dispatch(job: JobName): Promise<void> {
     const start = Date.now();
-    try {
-      this.logger.log(`[External Cron] Starting "${job}"...`);
-      switch (job) {
-        case 'publish':
-          await this.publisherCron.publishDuePosts();
-          break;
-        case 'hunter':
-          await this.newsHunter.runNewsHunter();
-          break;
-        case 'playbooks':
-          await this.playbookCron.generateOriginalThoughtLeadership();
-          break;
-        case 'crawl':
-          await this.crawlScheduler.enqueueAllActiveSources('EXTERNAL_CRON');
-          break;
-        case 'clusters':
-          await this.clusterCron.finalizeClusters();
-          break;
-        case 'trends':
-          await this.trendCron.handleCron();
-          break;
-      }
-      this.logger.log(
-        `[External Cron] Completed "${job}" in ${Date.now() - start}ms`,
-      );
-    } catch (err: any) {
-      this.logger.error(
-        `[External Cron] Job "${job}" failed: ${err.message}`,
-        err.stack,
-      );
+    this.logger.log(`[External Cron] Starting "${job}"...`);
+    const outcome = await this.runJob(job);
+    this.logger.log(
+      `[External Cron] "${job}" ended ${outcome.status} in ${Date.now() - start}ms`,
+    );
+  }
+
+  private runJob(job: JobName): Promise<JobOutcome<JobResult>> {
+    switch (job) {
+      case 'publish':
+        return this.jobRuns.run(
+          job,
+          'EXTERNAL_CRON',
+          () => this.publisherCron.publishDuePosts(),
+          { isIdle: ({ processed }) => processed === 0 },
+        );
+      case 'hunter':
+        return this.jobRuns.run(job, 'EXTERNAL_CRON', () =>
+          this.newsHunter.runNewsHunter(),
+        );
+      case 'playbooks':
+        return this.jobRuns.run(job, 'EXTERNAL_CRON', () =>
+          this.playbookCron.generateDailyPlaybooks(),
+        );
+      case 'crawl':
+        return this.jobRuns.run(job, 'EXTERNAL_CRON', async () => ({
+          queued:
+            await this.crawlScheduler.enqueueAllActiveSources('EXTERNAL_CRON'),
+        }));
+      case 'clusters':
+        return this.jobRuns.run(
+          job,
+          'EXTERNAL_CRON',
+          () => this.clusterCron.finalizeClusters(),
+          { isIdle: ({ finalized }) => finalized === 0 },
+        );
+      case 'trends':
+        return this.jobRuns.run(job, 'EXTERNAL_CRON', () =>
+          this.trendCron.handleCron(),
+        );
     }
   }
 

@@ -11,12 +11,24 @@ import { Label } from "@/components/ui/label";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { formatWhen, toLocalInputValue } from "@/lib/datetime";
+import { isCover, shuffleCover } from "@/lib/images/cover";
+import { UPLOAD_EXTENSIONS, uploadProblem } from "@/lib/images/upload-rules";
+import {
+  isUnconfirmed,
+  PostOutcome,
+  PUBLISH_POLL_MS,
+} from "@/lib/scheduled-post";
+import { ConfirmPostOutcome } from "@/components/confirm-post-outcome";
 import { LinkedInPostPreview } from "@/components/linkedin-post-preview";
+import { PostQualityPanel } from "@/components/post-quality-panel";
 import {
   IGNOVA_BRAND,
   IGNOVA_TOPICS,
   IgnovaTopicKey,
-  QualityScoreBreakdown,
+  POST_LENGTH,
+  PostQuality,
+  readPostQuality,
+  reviewScore,
 } from "@ignova/shared-types";
 import { toast } from "sonner";
 import {
@@ -38,7 +50,6 @@ import {
   Upload,
   Link2,
   RotateCcw,
-  X,
   Loader2,
   Shuffle,
   BarChart3,
@@ -66,7 +77,6 @@ interface Article {
     impactScore?: number;
     summary?: string;
     entities?: Entities;
-    infographicJson?: unknown;
   };
 }
 
@@ -81,13 +91,12 @@ interface Version {
   versionNumber: number;
   generatedBy: string;
   content: string;
-  qualityScore?: number;
-  scoreBreakdown?: QualityScoreBreakdown;
+  /** Read it with `readPostQuality`: old versions hold another format. */
+  scoreBreakdown?: unknown;
 }
 
-interface ScheduledPostSummary {
+interface ScheduledPostSummary extends PostOutcome {
   id: string;
-  status: "QUEUED" | "PUBLISHED" | "FAILED" | "CANCELED";
   scheduledFor: string;
   publishedUrl?: string | null;
   errorMessage?: string | null;
@@ -105,7 +114,12 @@ interface Draft {
   status: string;
   selectedVersionId?: string;
   versions: Version[];
-  customImageUrl?: string;
+  /** The IGNOVA cover, posted when no other image is chosen. */
+  coverUrl: string;
+  /** Exactly the image that is posted. */
+  imageUrl: string;
+  /** False when the source has too few figures for an infographic. */
+  canMakeInfographic: boolean;
   carouselPdfUrl?: string;
   scheduledPost?: ScheduledPostSummary | null;
 }
@@ -294,6 +308,68 @@ function clearLocalEdit(draftId: string) {
   }
 }
 
+type ImageTask =
+  "upload" | "url" | "photo" | "shuffle" | "infographic" | "reset";
+
+/** Carries a message from the web app's image routes that people can read. */
+class ImageError extends Error {}
+
+/** Has one of the image routes store an image, and returns its address. */
+async function requestImage(
+  path: string,
+  body: FormData | object,
+): Promise<string> {
+  const res = await fetch(path, {
+    method: "POST",
+    ...(body instanceof FormData
+      ? { body }
+      : {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.url) {
+    throw new ImageError(data.error || "The image couldn't be made.");
+  }
+  return data.url;
+}
+
+function ImageTaskButton({
+  task,
+  running,
+  icon: Icon,
+  onClick,
+  disabled,
+  className = "",
+  children,
+}: {
+  task: ImageTask;
+  running: ImageTask | null;
+  icon: typeof Upload;
+  onClick: () => void;
+  disabled?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={onClick}
+      disabled={disabled || running !== null}
+      className={`h-8 gap-1.5 text-xs ${className}`}
+    >
+      {running === task ? (
+        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+      ) : (
+        <Icon className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+      )}
+      {children}
+    </Button>
+  );
+}
+
 const CHANNEL_LABELS: Record<string, string> = {
   buffer: "IGNOVA Company Page",
   personal: "personal LinkedIn profile",
@@ -305,16 +381,41 @@ function ScheduledPostBanner({
   isRetrying,
   retryDisabled,
   onRetry,
+  onSettled,
 }: {
   post: ScheduledPostSummary;
   isPublishing: boolean;
   isRetrying: boolean;
   retryDisabled: boolean;
   onRetry: () => void;
+  onSettled: (live: boolean) => void;
 }) {
   const channel = CHANNEL_LABELS[post.publishingChannel ?? ""] ?? "LinkedIn";
 
-  if (post.status === "QUEUED") {
+  if (isUnconfirmed(post)) {
+    return (
+      <div
+        role="alert"
+        className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 p-4 text-sm dark:text-amber-100 space-y-3"
+      >
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="font-semibold">
+              Sent to the {channel}, but not confirmed.
+            </p>
+            <p className="text-xs mt-0.5 break-words">
+              {post.errorMessage ||
+                "Make.com took the post without saying whether LinkedIn published it."}
+            </p>
+          </div>
+        </div>
+        <ConfirmPostOutcome postId={post.id} onSettled={onSettled} />
+      </div>
+    );
+  }
+
+  if (post.status === "QUEUED" || post.status === "PUBLISHING") {
     return (
       <div
         role="status"
@@ -333,9 +434,9 @@ function ScheduledPostBanner({
                 : `Scheduled for ${formatWhen(post.scheduledFor)} on the ${channel}.`}
             </p>
             <p className="text-xs text-sky-800/80 dark:text-sky-200/80 mt-0.5">
-              The selected version is the one that publishes, so saving edits or
-              picking another version changes the post. To move or cancel it,
-              use the Calendar.
+              {isPublishing
+                ? "This can take up to two minutes. The result shows here."
+                : "The selected version is the one that publishes, so saving edits or picking another version changes the post. To move or cancel it, use the Calendar."}
             </p>
           </div>
         </div>
@@ -432,9 +533,10 @@ export default function DraftReviewPage({
   const [editedText, setEditedText] = useState("");
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   const [baselineText, setBaselineText] = useState("");
-  const [activeScore, setActiveScore] = useState<QualityScoreBreakdown | null>(
-    null,
-  );
+  const [quality, setQuality] = useState<PostQuality | null>(null);
+  // The text that `quality` is about.
+  const [checkedText, setCheckedText] = useState("");
+  const [isReviewing, setIsReviewing] = useState(false);
   const [scheduleState, setScheduleState] = useState<
     "idle" | "approving" | "recommending" | "ready"
   >("idle");
@@ -454,19 +556,14 @@ export default function DraftReviewPage({
   const [isScheduling, setIsScheduling] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
-  // True for a few seconds after "Retry now", until the outcome is fetched.
+  // True after "Retry now", until the post's new status is fetched.
   const [awaitingPublish, setAwaitingPublish] = useState(false);
   // Unsaved edits found in this browser when the page loaded.
   const [restorable, setRestorable] = useState<LocalEdit | null>(null);
 
-  // Media & Carousel state
+  // The image chosen for this post; empty while the IGNOVA cover is used.
   const [customImageUrl, setCustomImageUrl] = useState<string>("");
-  const [carouselPdfUrl, setCarouselPdfUrl] = useState<string>("");
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
-  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
-  const [isGeneratingInfographic, setIsGeneratingInfographic] = useState(false);
-  const [isGeneratingCarousel, setIsGeneratingCarousel] = useState(false);
-  const [isShufflingImage, setIsShufflingImage] = useState(false);
+  const [imageTask, setImageTask] = useState<ImageTask | null>(null);
   const [isRewriting, setIsRewriting] = useState(false);
   const [customInstruction, setCustomInstruction] = useState("");
   const [showUrlInput, setShowUrlInput] = useState(false);
@@ -486,7 +583,8 @@ export default function DraftReviewPage({
           setSelectedVersionId(initial.id);
           setEditedText(initial.content);
           setBaselineText(initial.content);
-          setActiveScore(initial.scoreBreakdown || null);
+          setQuality(readPostQuality(initial.scoreBreakdown));
+          setCheckedText(initial.content);
 
           // Offer to restore edits left unsaved in this browser, unless they
           // match the saved text or the post is already out.
@@ -505,8 +603,7 @@ export default function DraftReviewPage({
           }
         }
         setDraft(data);
-        if (data.customImageUrl) setCustomImageUrl(data.customImageUrl);
-        if (data.carouselPdfUrl) setCarouselPdfUrl(data.carouselPdfUrl);
+        if (data.imageUrl !== data.coverUrl) setCustomImageUrl(data.imageUrl);
       } catch (err) {
         console.error(err);
       } finally {
@@ -531,11 +628,18 @@ export default function DraftReviewPage({
   }, [id]);
 
   const scheduledPost = draft?.scheduledPost ?? null;
+  const carouselPdfUrl = draft?.carouselPdfUrl;
   const isQueued = scheduledPost?.status === "QUEUED";
+  const isPublishing =
+    awaitingPublish || scheduledPost?.status === "PUBLISHING";
   const isPublished =
     scheduledPost?.status === "PUBLISHED" || draft?.status === "PUBLISHED";
-  // Scheduling owns the status of a queued or published post.
-  const isLocked = isQueued || isPublished;
+  // Scheduling owns the status of a post that is queued, or may be on LinkedIn.
+  const isLocked =
+    isQueued ||
+    isPublishing ||
+    isPublished ||
+    (scheduledPost !== null && isUnconfirmed(scheduledPost));
   const isDirty = editedText.trim() !== baselineText.trim();
   const hasDraft = draft !== null;
 
@@ -569,46 +673,39 @@ export default function DraftReviewPage({
     return () => window.removeEventListener("beforeunload", warn);
   }, [isDirty]);
 
-  // After "Retry now", fetch the outcome once the publish run has had time.
+  // While a post is being sent, look every few seconds how it ended.
   useEffect(() => {
-    if (!awaitingPublish) return;
+    if (!isPublishing) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
         const res = await apiClient.get(`/content/drafts/${id}`);
         const data: Draft = res.data || res;
         if (cancelled) return;
+        const post = data.scheduledPost ?? null;
         setDraft((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: data.status,
-                scheduledPost: data.scheduledPost ?? null,
-              }
-            : prev,
+          prev ? { ...prev, status: data.status, scheduledPost: post } : prev,
         );
-        if (data.scheduledPost?.status === "PUBLISHED") {
+        if (post?.status === "PUBLISHED" && post.publishConfirmed) {
           toast.success("Published to LinkedIn.");
-        } else if (data.scheduledPost?.status === "FAILED") {
-          toast.error(
-            data.scheduledPost.errorMessage || "Publishing failed again.",
-          );
+        } else if (post?.status === "FAILED" && !isUnconfirmed(post)) {
+          toast.error(post.errorMessage || "Publishing failed again.");
         }
       } catch {
         // Keep the last known state; the Calendar shows the outcome.
       } finally {
         if (!cancelled) setAwaitingPublish(false);
       }
-    }, 8000);
+    }, PUBLISH_POLL_MS);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [awaitingPublish, id]);
+    // `scheduledPost` is a new object after each look, which starts the next.
+  }, [isPublishing, scheduledPost, id]);
 
-  // Only an image made or uploaded here is shown and posted. Without one the
-  // IGNOVA cover is used; the news site's own photo is never posted.
-  const resolvedImageUrl = customImageUrl || null;
+  // Exactly what is posted: the chosen image, else the IGNOVA cover.
+  const postImageUrl = customImageUrl || draft?.coverUrl;
   const resolvedTitle =
     draft?.article?.title ||
     draft?.topic?.name ||
@@ -627,7 +724,8 @@ export default function DraftReviewPage({
     setSelectedVersionId(v.id);
     setEditedText(v.content);
     setBaselineText(v.content);
-    setActiveScore(v.scoreBreakdown || null);
+    setQuality(readPostQuality(v.scoreBreakdown));
+    setCheckedText(v.content);
     // The selected version of a published post is the record of what went
     // out, so only change it locally.
     if (isPublished) return;
@@ -658,216 +756,152 @@ export default function DraftReviewPage({
       const payload = res.data || res;
       if (payload?.content) {
         setEditedText(payload.content);
-        if (payload.score) setActiveScore(payload.score);
+        setQuality(readPostQuality(payload.quality));
+        setCheckedText(payload.content);
         toast.success("Draft refined!");
       }
-    } catch {
-      toast.error("Rewrite failed. Please try again.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Rewrite failed. Please try again."));
     } finally {
       setIsRewriting(false);
     }
   };
 
+  /** Reviews are kept with a version, so edits are saved first. */
+  const handleReview = async () => {
+    if (!editedText.trim()) return;
+    setIsReviewing(true);
+    try {
+      if (isDirty && !isPublished) await saveEdits();
+      const res = await apiClient.post(`/content/drafts/${id}/review`, {
+        content: editedText,
+      });
+      const reviewed = readPostQuality(res.data);
+      setQuality(reviewed);
+      setCheckedText(editedText);
+      setDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              versions: prev.versions.map((v) =>
+                v.content.trim() === editedText.trim()
+                  ? { ...v, scoreBreakdown: reviewed }
+                  : v,
+              ),
+            }
+          : prev,
+      );
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "The review failed. Try again."));
+    } finally {
+      setIsReviewing(false);
+    }
+  };
+
+  /** Saves the post's image and shows what the API stored. Null means the cover. */
+  const saveImage = async (url: string | null) => {
+    const res = await apiClient.put(`/content/drafts/${id}/image`, {
+      customImageUrl: url,
+    });
+    setCustomImageUrl(res.data.customImageUrl ?? "");
+  };
+
+  /** Runs one image action at a time, and says how it went. */
+  const runImageTask = async (
+    task: ImageTask,
+    work: () => Promise<void>,
+    done: string,
+  ) => {
+    setImageTask(task);
+    try {
+      await work();
+      toast.success(done);
+    } catch (err) {
+      toast.error(
+        err instanceof ImageError
+          ? err.message
+          : getApiErrorMessage(err, "Couldn't change the image. Try again."),
+      );
+    } finally {
+      setImageTask(null);
+    }
+  };
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Only image files are allowed");
+    const problem = uploadProblem(file);
+    if (problem) {
+      toast.error(problem);
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Image must be under 5MB");
-      return;
-    }
-
-    setIsUploadingImage(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const uploadRes = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-      const uploadData = await uploadRes.json();
-      if (!uploadRes.ok) throw new Error(uploadData.error || "Upload failed");
-
-      setCustomImageUrl(uploadData.url);
-      await apiClient.put(`/content/drafts/${id}/image`, {
-        customImageUrl: uploadData.url,
-      });
-      toast.success("Image uploaded and saved!");
-    } catch {
-      toast.error("Failed to upload image");
-    } finally {
-      setIsUploadingImage(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
-
-  const handlePasteUrl = async () => {
-    const url = urlInputValue.trim();
-    if (!url) return;
-    try {
-      new URL(url);
-    } catch {
-      toast.error("Invalid URL format");
-      return;
-    }
-
-    try {
-      setCustomImageUrl(url);
-      await apiClient.put(`/content/drafts/${id}/image`, {
-        customImageUrl: url,
-      });
-      toast.success("Image URL saved!");
-      setShowUrlInput(false);
-      setUrlInputValue("");
-    } catch {
-      toast.error("Failed to save image URL");
-    }
-  };
-
-  const handleGenerateAi = async () => {
-    if (!draft) return;
-    setIsGeneratingAi(true);
-    const toastId = toast.loading("Selecting & saving Ignova topic visual...");
-    try {
-      const res = await fetch("/api/generate-image", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: resolvedTitle,
-          summary: draft.article?.analysis?.summary || editedText.slice(0, 400),
-          topicKey: resolvedTopicKey,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Visual failed");
-
-      setCustomImageUrl(data.url);
-      await apiClient.put(`/content/drafts/${id}/image`, {
-        customImageUrl: data.url,
-      });
-      toast.success("High-res industrial cover saved!", { id: toastId });
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to generate visual",
-        {
-          id: toastId,
-        },
-      );
-    } finally {
-      setIsGeneratingAi(false);
-    }
-  };
-
-  const handleShuffleImage = async () => {
-    if (!draft) return;
-    setIsShufflingImage(true);
-    try {
-      const newSeed = Math.floor(Math.random() * 1000000);
-      const newUrl = `/api/og?title=${encodeURIComponent(resolvedTitle)}&topic=${encodeURIComponent(resolvedTopicKey)}&seed=${newSeed}`;
-      setCustomImageUrl(newUrl);
-      await apiClient.put(`/content/drafts/${id}/image`, {
-        customImageUrl: newUrl,
-      });
-      toast.success("Switched to another Ignova branded visual!");
-    } catch {
-      toast.error("Failed to shuffle image");
-    } finally {
-      setIsShufflingImage(false);
-    }
-  };
-
-  const handleGenerateInfographic = async () => {
-    if (!draft) return;
-    setIsGeneratingInfographic(true);
-    const toastId = toast.loading("Rendering Ignova Executive Infographic...");
-    try {
-      const res = await fetch("/api/generate-infographic", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: resolvedTitle,
-          summary: draft.article?.analysis?.summary || editedText,
-          source: IGNOVA_BRAND.name,
-          topicKey: resolvedTopicKey,
-          cachedData: draft.article?.analysis?.infographicJson || null,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Infographic failed");
-
-      setCustomImageUrl(data.url);
-      await apiClient.put(`/content/drafts/${id}/image`, {
-        customImageUrl: data.url,
-      });
-      toast.success("Ignova Executive Infographic saved!", { id: toastId });
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : "Infographic generation failed",
-        { id: toastId },
-      );
-    } finally {
-      setIsGeneratingInfographic(false);
-    }
-  };
-
-  const handleGenerateCarousel = async () => {
-    if (!draft) return;
-    setIsGeneratingCarousel(true);
-    const toastId = toast.loading(
-      "Building multi-slide LinkedIn PDF Carousel...",
+    const form = new FormData();
+    form.append("file", file);
+    await runImageTask(
+      "upload",
+      async () => saveImage(await requestImage("/api/upload", form)),
+      "Image uploaded and saved.",
     );
-    try {
-      const res = await fetch("/api/generate-carousel", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: resolvedTitle,
-          content: editedText,
-          topicKey: resolvedTopicKey,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Carousel failed");
-
-      setCarouselPdfUrl(data.pdfUrl);
-      await apiClient.put(`/content/drafts/${id}/carousel`, {
-        carouselPdfUrl: data.pdfUrl,
-      });
-
-      if (!customImageUrl && data.coverUrl) {
-        setCustomImageUrl(data.coverUrl);
-        await apiClient.put(`/content/drafts/${id}/image`, {
-          customImageUrl: data.coverUrl,
-        });
-      }
-
-      toast.success(`Created ${data.slideCount}-slide PDF Carousel!`, {
-        id: toastId,
-      });
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : "Carousel generation failed",
-        { id: toastId },
-      );
-    } finally {
-      setIsGeneratingCarousel(false);
-    }
   };
 
-  const handleResetImage = async () => {
-    try {
-      setCustomImageUrl("");
-      await apiClient.put(`/content/drafts/${id}/image`, {
-        customImageUrl: null,
-      });
-      toast.info("Reverted to default visual");
-    } catch {
-      toast.error("Failed to reset image");
-    }
-  };
+  const handlePasteUrl = () =>
+    runImageTask(
+      "url",
+      async () => {
+        await saveImage(urlInputValue.trim());
+        setShowUrlInput(false);
+        setUrlInputValue("");
+      },
+      "Image saved.",
+    );
+
+  const handleFactoryPhoto = () =>
+    runImageTask(
+      "photo",
+      async () =>
+        saveImage(
+          await requestImage("/api/generate-image", {
+            topicKey: resolvedTopicKey,
+            currentUrl: customImageUrl,
+          }),
+        ),
+      "Factory photo saved.",
+    );
+
+  const handleShuffleImage = () =>
+    runImageTask(
+      "shuffle",
+      async () => {
+        const current = isCover(customImageUrl)
+          ? customImageUrl
+          : draft?.coverUrl;
+        if (current) await saveImage(shuffleCover(current));
+      },
+      "Cover changed.",
+    );
+
+  /** The API picks the figures from the source; the web app only draws them. */
+  const handleInfographic = () =>
+    runImageTask(
+      "infographic",
+      async () => {
+        const res = await apiClient.post(
+          `/content/drafts/${id}/infographic`,
+          {},
+        );
+        await saveImage(
+          await requestImage("/api/generate-infographic", {
+            topicKey: resolvedTopicKey,
+            content: res.data,
+          }),
+        );
+      },
+      "Infographic saved. Check its figures against the source.",
+    );
+
+  const handleResetImage = () =>
+    runImageTask("reset", () => saveImage(null), "Back to the IGNOVA cover.");
 
   const handleOpenChatGptWithPrompt = async () => {
     const promptText = `Create a 16:9 widescreen B2B LinkedIn Infographic Slide for IGNOVA CONSULTING ("Connecting Shop Floor to Boardroom", ${IGNOVA_BRAND.domain}) based on this topic:
@@ -880,7 +914,8 @@ ${editedText.slice(0, 800)}
 DESIGN REQUIREMENTS:
 - Brand: Crisp white header bar with "ignova" logo (navy #0c1b33 + burnt orange #ea580c) and "Enabling execution & impact."
 - Body background: Deep blueprint navy (#061124) with faint engineering grid and a photorealistic smart factory / industrial operations scene on the right.
-- Left column: Category pill, white+orange bold headline, 2 crisp operational stat callout cards, 4 numbered shop-floor execution steps, and footer "${IGNOVA_BRAND.domain}".`;
+- Left column: Category pill, white+orange bold headline, the 1-3 most important figures from CONTEXT as callout cards, the main points as short numbered lines, and footer "${IGNOVA_BRAND.domain}".
+- Use only facts and figures that appear in CONTEXT. If it has no figures, leave the callout cards out. Never invent numbers.`;
 
     try {
       await navigator.clipboard.writeText(promptText);
@@ -896,9 +931,10 @@ DESIGN REQUIREMENTS:
 
   /**
    * Saves the editor text as a new version and selects it, which makes it
-   * the version that publishes. Throws if the save fails.
+   * the version that publishes. Returns what the checks found in it. Throws if
+   * the save fails.
    */
-  const saveEdits = async () => {
+  const saveEdits = async (): Promise<PostQuality | null> => {
     const originalText = baselineText;
     const content = editedText;
     const res = await apiClient.post(`/content/drafts/${id}/versions`, {
@@ -921,10 +957,10 @@ DESIGN REQUIREMENTS:
           }
         : prev,
     );
-    if (saved) {
-      setSelectedVersionId(saved.id);
-      setActiveScore(saved.scoreBreakdown || null);
-    }
+    const checked = readPostQuality(saved?.scoreBreakdown);
+    if (saved) setSelectedVersionId(saved.id);
+    setQuality(checked);
+    setCheckedText(content);
     setBaselineText(content);
     setRestorable(null);
     clearLocalEdit(id);
@@ -936,6 +972,7 @@ DESIGN REQUIREMENTS:
         editedText: content,
       })
       .catch(() => undefined);
+    return checked;
   };
 
   const handleSave = async () => {
@@ -972,12 +1009,26 @@ DESIGN REQUIREMENTS:
       setScheduleState("approving");
       // What is in the editor becomes the selected version, the one that
       // publishes.
+      let checked = quality;
       if (isDirty) {
-        await saveEdits();
+        checked = await saveEdits();
       } else if (selectedVersionId) {
         await apiClient.put(`/content/drafts/${id}/select-version`, {
           versionId: selectedVersionId,
         });
+      }
+
+      const fixes = (checked?.issues ?? [])
+        .filter((issue) => issue.level === "fix")
+        .map((issue) => `• ${issue.message}`);
+      if (
+        fixes.length > 0 &&
+        !confirm(
+          `This post still has something to fix:\n\n${fixes.join("\n")}\n\nApprove it anyway?`,
+        )
+      ) {
+        setScheduleState("idle");
+        return;
       }
 
       if (draft.status !== "APPROVED") {
@@ -1036,12 +1087,6 @@ DESIGN REQUIREMENTS:
         draftId: id,
         scheduledFor: when.toISOString(),
         publishingChannel,
-        // News posts keep a picture: the IGNOVA cover replaces the news photo.
-        mediaType: carouselPdfUrl
-          ? "CAROUSEL_PDF"
-          : resolvedImageUrl || draft?.article?.imageUrl
-            ? "IMAGE"
-            : "NONE",
       });
       toast.success(`Scheduled for ${formatWhen(when)}.`);
       router.push("/dashboard/calendar");
@@ -1088,6 +1133,20 @@ DESIGN REQUIREMENTS:
     }
   };
 
+  /** After someone looked on LinkedIn: the post is live, or it is sent again. */
+  const handleSettled = async (live: boolean) => {
+    if (!live) setAwaitingPublish(true);
+    try {
+      const res = await apiClient.get(`/content/drafts/${id}`);
+      const { status, scheduledPost: post }: Draft = res.data;
+      setDraft((prev) =>
+        prev ? { ...prev, status, scheduledPost: post } : prev,
+      );
+    } catch {
+      toast.info("Reload the page to see the post's new status.");
+    }
+  };
+
   const handleReject = async () => {
     if (isLocked) return;
     try {
@@ -1128,14 +1187,16 @@ DESIGN REQUIREMENTS:
   }
 
   const charCount = editedText.length;
-  const isTooLong = charCount > 3000;
-  // Same band the quality score gives full length points for.
-  const isOptimal = charCount >= 900 && charCount <= 1950;
+  const isTooLong = charCount > POST_LENGTH.limit;
+  const isOptimal =
+    charCount >= POST_LENGTH.min && charCount <= POST_LENGTH.max;
   const lockedReason = isPublished
     ? "This post has already been published."
-    : isQueued
-      ? "This post is scheduled. Cancel it in the Calendar to change it."
-      : undefined;
+    : isPublishing
+      ? "This post is being sent to LinkedIn."
+      : isQueued
+        ? "This post is scheduled. Cancel it in the Calendar to change it."
+        : undefined;
   const isSuggestedTime =
     !!recommendation &&
     scheduleInput === toLocalInputValue(new Date(recommendation.slot));
@@ -1215,10 +1276,11 @@ DESIGN REQUIREMENTS:
         <div className="px-4 pt-4 md:px-8">
           <ScheduledPostBanner
             post={scheduledPost}
-            isPublishing={awaitingPublish}
+            isPublishing={isPublishing}
             isRetrying={isRetrying}
             retryDisabled={isTooLong}
             onRetry={handleRetry}
+            onSettled={handleSettled}
           />
         </div>
       )}
@@ -1264,13 +1326,13 @@ DESIGN REQUIREMENTS:
             )}
           </Card>
 
-          {/* Visuals & Carousel Studio */}
+          {/* Image of the post */}
           <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none overflow-hidden">
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base font-semibold flex items-center gap-2">
                   <ImageIcon className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                  Ignova Visual &amp; Carousel Studio
+                  Post image
                 </CardTitle>
                 {carouselPdfUrl && (
                   <a
@@ -1285,91 +1347,52 @@ DESIGN REQUIREMENTS:
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              {resolvedImageUrl ? (
-                <div className="relative group">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={resolvedImageUrl}
-                    alt="Post image preview"
-                    className="w-full max-h-80 object-contain bg-slate-100 dark:bg-[#061124]"
-                  />
-                  {customImageUrl && (
-                    <button
-                      onClick={handleResetImage}
-                      className="absolute top-2 right-2 bg-black/70 hover:bg-black text-white rounded-full p-1.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                      title="Remove custom image"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="h-36 flex items-center justify-center bg-slate-50 text-slate-500 dark:bg-slate-900/60 dark:text-slate-400 text-sm">
-                  Auto-generated Ignova cover will be used
-                </div>
-              )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={postImageUrl}
+                alt="The image that is posted"
+                className="w-full max-h-80 object-contain bg-slate-100 dark:bg-[#061124]"
+              />
 
               <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <Button
-                    size="sm"
-                    onClick={handleGenerateInfographic}
-                    disabled={isGeneratingInfographic || isGeneratingCarousel}
-                    className="h-9 gap-1.5 text-xs bg-orange-600 hover:bg-orange-500 text-white font-semibold"
-                  >
-                    {isGeneratingInfographic ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <BarChart3 className="w-3.5 h-3.5" />
-                    )}
-                    {isGeneratingInfographic
-                      ? "Rendering Slide..."
-                      : "Executive Infographic"}
-                  </Button>
-
-                  <Button
-                    size="sm"
-                    onClick={handleGenerateCarousel}
-                    disabled={isGeneratingCarousel || isGeneratingInfographic}
-                    className="h-9 gap-1.5 text-xs bg-sky-600 hover:bg-sky-500 text-white font-semibold"
-                  >
-                    {isGeneratingCarousel ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <BookOpen className="w-3.5 h-3.5" />
-                    )}
-                    {isGeneratingCarousel
-                      ? "Building PDF Deck..."
-                      : "Multi-Slide PDF Carousel"}
-                  </Button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleGenerateAi}
-                    disabled={isGeneratingAi}
-                    className="h-8 gap-1.5 text-xs"
-                  >
-                    {isGeneratingAi ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
-                    )}
-                    Topic Stock Visual
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  {customImageUrl && !isCover(customImageUrl)
+                    ? "This image is posted instead of the IGNOVA cover."
+                    : "The IGNOVA cover is posted. Shuffle it for another photo and layout."}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <ImageTaskButton
+                    task="shuffle"
+                    running={imageTask}
+                    icon={Shuffle}
                     onClick={handleShuffleImage}
-                    disabled={isShufflingImage}
-                    className="h-8 gap-1.5 text-xs"
                   >
-                    <Shuffle className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                    Shuffle Branded Cover
-                  </Button>
+                    Shuffle cover
+                  </ImageTaskButton>
+                  <ImageTaskButton
+                    task="infographic"
+                    running={imageTask}
+                    icon={BarChart3}
+                    onClick={handleInfographic}
+                    disabled={!draft.canMakeInfographic}
+                  >
+                    Make infographic
+                  </ImageTaskButton>
+                  <ImageTaskButton
+                    task="photo"
+                    running={imageTask}
+                    icon={ImageIcon}
+                    onClick={handleFactoryPhoto}
+                  >
+                    Plain factory photo
+                  </ImageTaskButton>
                 </div>
+                {!draft.canMakeInfographic && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    No infographic for this one: its source has fewer than two
+                    figures.
+                  </p>
+                )}
 
                 <Button
                   variant="outline"
@@ -1387,20 +1410,19 @@ DESIGN REQUIREMENTS:
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={Object.keys(UPLOAD_EXTENSIONS).join(",")}
                     onChange={handleImageUpload}
                     className="hidden"
                   />
-                  <Button
-                    variant="outline"
-                    size="sm"
+                  <ImageTaskButton
+                    task="upload"
+                    running={imageTask}
+                    icon={Upload}
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploadingImage}
-                    className="h-8 gap-1.5 text-xs flex-1"
+                    className="flex-1"
                   >
-                    <Upload className="w-3.5 h-3.5" />
-                    {isUploadingImage ? "Uploading..." : "Upload Image"}
-                  </Button>
+                    Upload image
+                  </ImageTaskButton>
                   <Button
                     variant="outline"
                     size="sm"
@@ -1411,14 +1433,14 @@ DESIGN REQUIREMENTS:
                     Paste URL
                   </Button>
                   {customImageUrl && (
-                    <Button
-                      variant="outline"
-                      size="sm"
+                    <ImageTaskButton
+                      task="reset"
+                      running={imageTask}
+                      icon={RotateCcw}
                       onClick={handleResetImage}
-                      className="h-8 gap-1 text-xs"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </Button>
+                      Original cover
+                    </ImageTaskButton>
                   )}
                 </div>
 
@@ -1435,6 +1457,7 @@ DESIGN REQUIREMENTS:
                     <Button
                       size="sm"
                       onClick={handlePasteUrl}
+                      disabled={imageTask !== null || !urlInputValue.trim()}
                       className="h-8 text-xs bg-orange-600 hover:bg-orange-500 text-white"
                     >
                       Save
@@ -1673,7 +1696,7 @@ DESIGN REQUIREMENTS:
                     Post Content &amp; AI Rewrite Studio
                   </CardTitle>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Select an archetype, refine copy, and review readiness score
+                    Pick a version, refine it, and check it before you approve
                   </p>
                 </div>
                 <CopyButton text={editedText} />
@@ -1688,6 +1711,7 @@ DESIGN REQUIREMENTS:
                     {draft.versions.map((v) => {
                       const config = ARCHETYPE_CONFIG[v.generatedBy];
                       const isActive = selectedVersionId === v.id;
+                      const review = readPostQuality(v.scoreBreakdown)?.review;
                       return (
                         <button
                           key={v.id}
@@ -1708,9 +1732,9 @@ DESIGN REQUIREMENTS:
                                 ? `${config.label} (v${v.versionNumber})`
                                 : config.label}
                           </span>
-                          {typeof v.qualityScore === "number" && (
+                          {review && (
                             <span className="opacity-80 text-[10px]">
-                              ({Math.round(v.qualityScore)})
+                              ({reviewScore(review)})
                             </span>
                           )}
                         </button>
@@ -1722,39 +1746,17 @@ DESIGN REQUIREMENTS:
             </CardHeader>
 
             <CardContent className="pt-4 space-y-3">
-              {/* Quality Score Breakdown */}
-              {activeScore && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 dark:bg-slate-900/70 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      LinkedIn Readiness Score
-                    </span>
-                    <span
-                      className={`font-bold ${
-                        activeScore.totalScore >= 85
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : activeScore.totalScore >= 70
-                            ? "text-amber-600 dark:text-amber-400"
-                            : "text-rose-600 dark:text-rose-400"
-                      }`}
-                    >
-                      {Math.round(activeScore.totalScore)} / 100
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-2 text-[11px] text-slate-600 dark:text-slate-400">
-                    <div>Hook: {activeScore.hookScore}/30</div>
-                    <div>Mobile: {activeScore.readabilityScore}/25</div>
-                    <div>Data: {activeScore.specificityScore}/25</div>
-                    <div>CTA: {activeScore.ctaAndFormatScore}/20</div>
-                  </div>
-                  {activeScore.warnings?.length > 0 && (
-                    <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 pt-1">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{activeScore.warnings.join(" • ")}</span>
-                    </div>
-                  )}
-                </div>
-              )}
+              <PostQualityPanel
+                quality={quality}
+                isOutdated={editedText.trim() !== checkedText.trim()}
+                isReviewing={isReviewing}
+                reviewLabel={
+                  isDirty && !isPublished
+                    ? "Save and review"
+                    : "Review this text"
+                }
+                onReview={handleReview}
+              />
 
               {/* 1-Click AI Rewrite Toolbar */}
               <div className="flex flex-wrap gap-1.5">
@@ -1847,7 +1849,7 @@ DESIGN REQUIREMENTS:
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
                 <span className="text-slate-600 dark:text-slate-400">
-                  Best: 900–1,950 characters with 3–5 hashtags
+                  Best: {POST_LENGTH.min}–{POST_LENGTH.max} characters
                 </span>
                 <span
                   className={`font-semibold ${
@@ -1858,7 +1860,7 @@ DESIGN REQUIREMENTS:
                         : "text-amber-600 dark:text-amber-400"
                   }`}
                 >
-                  {charCount} / 3000 chars
+                  {charCount} / {POST_LENGTH.limit} characters
                 </span>
               </div>
 
@@ -1913,8 +1915,8 @@ DESIGN REQUIREMENTS:
             <CardContent className="p-6 bg-[#f3f2ef] flex items-center justify-center">
               <LinkedInPostPreview
                 content={editedText}
-                imageUrl={resolvedImageUrl || undefined}
-                carouselPdfUrl={carouselPdfUrl || undefined}
+                imageUrl={postImageUrl}
+                carouselPdfUrl={carouselPdfUrl}
               />
             </CardContent>
           </Card>

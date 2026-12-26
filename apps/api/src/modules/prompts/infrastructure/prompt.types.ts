@@ -6,5 +6,7 @@ export interface PromptVersion {
 export interface PromptTemplate {
   key: string;
   description: string;
+  /** Version used until an admin picks another one. */
+  activeVersion: string;
   versions: PromptVersion[];
 }

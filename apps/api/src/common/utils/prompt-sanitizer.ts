@@ -29,8 +29,9 @@ export function sanitizeForPrompt(
     /forget\s+(all\s+)?previous\s+instructions?/gi,
     /disregard\s+(all\s+)?previous\s+instructions?/gi,
     /new\s+instructions?:/gi,
-    /system\s*:/gi,
-    /assistant\s*:/gi,
+    // Only at the start of a sentence, where it poses as a chat role. "Quality
+    // management system: ..." and "supervisors act as a bridge" are ordinary text.
+    /(?<=^|[\n.!?]\s*)(system|assistant)\s*:/gi,
     /\[INST\]/gi,
     /\[\/INST\]/gi,
     /<\|system\|>/gi,
@@ -38,7 +39,7 @@ export function sanitizeForPrompt(
     /<\|assistant\|>/gi,
     /###\s*instruction/gi,
     /you\s+are\s+now\s+a/gi,
-    /act\s+as\s+(a|an)\s+/gi,
+    /(?<=^|[\n.!?]\s*)act\s+as\s+(a|an)\s+/gi,
   ];
 
   for (const pattern of injectionPatterns) {

@@ -28,7 +28,7 @@ None of that needs capex. It needs a sequence.
 
 The common mistake: starting at step 5.
 
-What is the biggest hidden wait in your changeovers?
+Take a phone to the next changeover and press record. One video settles most of the arguments.
 
 #LeanManufacturing #SMED #OperationalExcellence`,
   },
@@ -68,8 +68,6 @@ Before the next pilot, pick one loss that costs real money, such as breakdowns o
 
 Technology scales what the plant already does. Make sure that is worth scaling.
 
-What decided whether your first IIoT pilot scaled or stalled?
-
 #IIoT #PredictiveMaintenance #Industry40`,
   },
   {
@@ -88,7 +86,7 @@ Before any DMAIC project, ask three questions:
 
 If any answer is no, fix that first. It is the cheapest improvement the plant will make this year.
 
-What is the first thing your team checks when a defect rate suddenly rises?
+Hand the same ten parts to two inspectors tomorrow morning. You will know by lunch.
 
 #SixSigma #QualityManagement #DMAIC`,
   },

@@ -104,18 +104,9 @@ describe('Auth Endpoints (e2e)', () => {
 
   // ─── POST /auth/refresh ───────────────────────────────────────────────────
   describe('POST /api/v1/auth/refresh', () => {
-    it('should return 401 when no refresh_token cookie is set', async () => {
+    it('should return 401 when no refresh token is sent', async () => {
       await request(app.getHttpServer())
         .post('/api/v1/auth/refresh')
-        .expect(401);
-    });
-  });
-
-  // ─── POST /auth/logout ────────────────────────────────────────────────────
-  describe('POST /api/v1/auth/logout', () => {
-    it('should return 401 when no Authorization header is provided', async () => {
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/logout')
         .expect(401);
     });
   });

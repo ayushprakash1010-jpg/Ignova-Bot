@@ -5,11 +5,10 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { SettingsCacheService } from '../../../common/cache/settings-cache.service';
+import { startOfIstDay } from '../../../common/utils/ist-time';
 import { QUEUES } from '../../../infrastructure/queue/queue.constants';
+import { publisherToCredit } from '../../sources/domain/publisher';
 import { DraftWriterService } from './draft-writer.service';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const IST_OFFSET_MS = 330 * 60 * 1000;
 
 export interface DailyDraftSlotItem {
   id: string;
@@ -28,13 +27,6 @@ export interface DailySlotDecision {
     | 'tier1_overflow'
     | 'daily_cap_reached'
     | 'pillar_cap_reached';
-}
-
-/** Midnight of the current day in Asia/Kolkata (UTC+5:30), as a UTC Date. */
-export function startOfIstDay(now = new Date()): Date {
-  const istMs = now.getTime() + IST_OFFSET_MS;
-  const startUtcMs = Math.floor(istMs / DAY_MS) * DAY_MS - IST_OFFSET_MS;
-  return new Date(startUtcMs);
 }
 
 /**
@@ -126,26 +118,6 @@ export function selectDailySlot(params: {
   }
 
   return { allow: true, reason: 'within_quota' };
-}
-
-/**
- * The publisher a post should credit. Hunted articles all share the
- * "Ignova AI Hunter" source, so the hunter stores the publisher in `author`.
- */
-export function publisherFor(article: {
-  author?: string | null;
-  externalUrl: string;
-  source?: { name?: string | null } | null;
-  isAiHunted: boolean;
-}): string {
-  let hostname: string | undefined;
-  try {
-    hostname = new URL(article.externalUrl).hostname.replace(/^www\./, '');
-  } catch {
-    hostname = undefined;
-  }
-  const name = article.isAiHunted ? article.author : article.source?.name;
-  return name?.trim() || hostname || 'Industry Source';
 }
 
 @Injectable()
@@ -323,28 +295,32 @@ export class ContentGenerationProcessor extends WorkerHost {
         contextId: article.id,
         material: {
           title: article.title,
-          sourceName: publisherFor({ ...article, isAiHunted }),
+          sourceName: publisherToCredit(article) ?? undefined,
           summary: article.analysis.summary,
           entities: article.analysis.entities,
           sourceText: article.rawText || '',
+          originalText: `${article.title}\n\n${article.rawText || ''}`,
         },
       });
 
       if (written.variants.length === 0) {
-        this.logger.warn(`No variants generated for article ${article.id}`);
+        this.logger.warn(
+          `No draft for article ${article.id}: ${written.skipReason ?? 'the writer returned no posts'}`,
+        );
+        // Turned down as off-topic, so take it out of the Article Inbox.
+        if (written.skipReason) {
+          await this.prisma.article.update({
+            where: { id: article.id },
+            data: { status: 'SKIPPED' },
+          });
+        }
         return;
       }
 
       const draft = await this.contentRepository.createDraftWithVersions({
         articleId: article.id,
-        brandVoiceId: written.brandVoiceId,
-        targetPlatform: 'LINKEDIN',
         sourceType: 'ARTICLE',
-        topicKey: written.topicKey,
-        versions: written.variants,
-        promptKey: written.promptKey,
-        promptVersion: written.promptVersion,
-        sourceText: written.factText,
+        written,
       });
 
       await this.prisma.article.update({
