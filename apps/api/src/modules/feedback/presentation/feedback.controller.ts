@@ -1,4 +1,13 @@
-import { Controller, Get, Post, Body, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Body,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { FeedbackService } from '../application/feedback.service';
 import {
   CaptureFeedbackDto,
@@ -33,5 +42,13 @@ export class FeedbackController {
       body.category,
       body.draftId,
     );
+  }
+
+  /** The writer stops learning from this correction. */
+  @Delete(':id')
+  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  async deleteFeedback(@Param('id') id: string) {
+    await this.repository.delete(id);
+    return { id };
   }
 }

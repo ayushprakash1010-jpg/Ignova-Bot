@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Card,
   CardContent,
@@ -33,6 +34,9 @@ import {
 } from "@/components/ui/select";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { trendName } from "@/lib/labels";
+import { LoadError } from "@/components/load-error";
 import {
   IGNOVA_TOPICS,
   IGNOVA_TOPIC_KEYS,
@@ -116,10 +120,13 @@ interface DraftPreview {
   }>;
 }
 
+/** The most the API returns at once. */
+const MAX_DRAFTS = 200;
+
 export default function ContentQueuePage() {
   const router = useRouter();
-  const [drafts, setDrafts] = useState<DraftPreview[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const [isRejectingAll, setIsRejectingAll] = useState(false);
   const [statusFilter, setStatusFilter] = useState("DRAFT");
   const [topicFilter, setTopicFilter] = useState<string>("ALL");
 
@@ -132,46 +139,43 @@ export default function ContentQueuePage() {
   const [customNotes, setCustomNotes] = useState("");
   const [isGeneratingCustom, setIsGeneratingCustom] = useState(false);
 
-  useEffect(() => {
-    async function fetchDrafts() {
-      setLoading(true);
-      try {
-        let url = `/content/drafts?status=${statusFilter}&take=200`;
-        if (topicFilter !== "ALL") {
-          url += `&topicKey=${encodeURIComponent(topicFilter)}`;
-        }
-        const res = await apiClient.get(url);
-        setDrafts(res.data || res);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchDrafts();
-  }, [statusFilter, topicFilter]);
+  let url = `/content/drafts?status=${statusFilter}&take=${MAX_DRAFTS}`;
+  if (topicFilter !== "ALL") url += `&topicKey=${topicFilter}`;
+  const { data, isLoading, error, refetch } = useApiGet<DraftPreview[]>(url);
+  const drafts = data ?? [];
+
+  const removeFromList = (ids: Set<string>) =>
+    queryClient.setQueryData<DraftPreview[]>([url], (old) =>
+      old?.filter((draft) => !ids.has(draft.id)),
+    );
 
   const handleRejectOne = async (id: string) => {
     try {
       await apiClient.put(`/content/drafts/${id}/status`, {
         status: "REJECTED",
       });
-      setDrafts((prev) => prev.filter((d) => d.id !== id));
+      removeFromList(new Set([id]));
       toast.success("Draft rejected.");
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to reject draft."));
     }
   };
 
+  const shownDrafts = `${drafts.length} ${
+    topicFilter === "ALL"
+      ? ""
+      : `${IGNOVA_TOPICS[topicFilter as IgnovaTopicKey].shortLabel} `
+  }${drafts.length === 1 ? "draft" : "drafts"}`;
+
   const handleRejectAll = async () => {
     if (
       !confirm(
-        "Are you sure you want to reject ALL pending drafts? This cannot be undone.",
+        `Reject the ${shownDrafts} shown here? You can still find them under Rejected.`,
       )
     )
       return;
 
-    setLoading(true);
+    setIsRejectingAll(true);
     // Keep going past a draft the API refuses (e.g. one that is scheduled),
     // so one bad draft doesn't leave the rest unrejected.
     const rejected = new Set<string>();
@@ -186,8 +190,8 @@ export default function ContentQueuePage() {
         if (!firstError) firstError = getApiErrorMessage(err, "Unknown error.");
       }
     }
-    setDrafts((prev) => prev.filter((d) => !rejected.has(d.id)));
-    setLoading(false);
+    removeFromList(rejected);
+    setIsRejectingAll(false);
 
     const failed = drafts.length - rejected.size;
     if (failed === 0) {
@@ -344,21 +348,28 @@ export default function ContentQueuePage() {
             </DialogContent>
           </Dialog>
 
-          {!loading && drafts.length > 0 && statusFilter === "DRAFT" && (
+          {drafts.length > 0 && statusFilter === "DRAFT" && (
             <>
               <div className="flex items-center gap-2 bg-orange-50 border border-orange-200 dark:bg-orange-500/10 dark:border-orange-500/30 rounded-lg px-4 py-2">
                 <Clock className="h-4 w-4 text-orange-600 dark:text-orange-400" />
                 <span className="text-sm font-semibold text-orange-700 dark:text-orange-300">
-                  {drafts.length} pending
+                  {drafts.length}
+                  {drafts.length === MAX_DRAFTS && "+"} pending
                 </span>
               </div>
               <Button
                 variant="destructive"
                 size="sm"
                 onClick={handleRejectAll}
+                disabled={isRejectingAll}
                 className="flex items-center gap-2"
               >
-                <Trash2 className="h-4 w-4" /> Reject All
+                {isRejectingAll ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                Reject these {drafts.length}
               </Button>
             </>
           )}
@@ -406,7 +417,7 @@ export default function ContentQueuePage() {
         </TabsList>
 
         <TabsContent value={statusFilter} className="space-y-4">
-          {loading ? (
+          {isLoading ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }).map((_, i) => (
                 <Card
@@ -427,6 +438,11 @@ export default function ContentQueuePage() {
                 </Card>
               ))}
             </div>
+          ) : !data ? (
+            <LoadError
+              message={getApiErrorMessage(error, "Couldn't load the drafts.")}
+              onRetry={refetch}
+            />
           ) : drafts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <FileText className="h-12 w-12 text-slate-400 dark:text-slate-500 mb-4 opacity-50" />
@@ -481,7 +497,7 @@ export default function ContentQueuePage() {
                         {draft.article?.title ||
                           draft.topic?.name ||
                           draft.cluster?.theme ||
-                          draft.trend?.name ||
+                          (draft.trend && trendName(draft.trend.name)) ||
                           "Ignova LinkedIn Draft"}
                       </CardTitle>
                       <div className="flex items-center gap-1 shrink-0 ml-2">

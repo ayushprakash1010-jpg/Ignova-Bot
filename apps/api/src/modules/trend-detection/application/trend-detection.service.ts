@@ -159,15 +159,16 @@ export class TrendDetectionService {
       ? parseFloat(thresholdSetting.value)
       : 600;
 
-    await this.processMap(techMap, 'TECHNOLOGY', threshold);
-    await this.processMap(locMap, 'LOCATION', threshold);
-    await this.processMap(catMap, 'CATEGORY', threshold);
+    await this.processMap(techMap, 'TECHNOLOGY', threshold, dateLimit);
+    await this.processMap(locMap, 'LOCATION', threshold, dateLimit);
+    await this.processMap(catMap, 'CATEGORY', threshold, dateLimit);
   }
 
   private async processMap(
     map: Map<string, { score: number; articles: any[] }>,
     type: 'TECHNOLOGY' | 'LOCATION' | 'CATEGORY',
     threshold: number,
+    windowStart: Date,
   ) {
     for (const [name, data] of map.entries()) {
       // Sort articles by score descending and take top 10 to cap volume impact
@@ -180,10 +181,14 @@ export class TrendDetectionService {
       );
 
       if (cappedScore >= threshold && data.articles.length >= 5) {
-        // Trend detected!
-        // Check if already exists in active/DETECTED state
+        // The same trend as before, unless it had gone quiet after its post.
         let trend = await this.prisma.trend.findFirst({
-          where: { name, type, status: 'DETECTED' },
+          where: {
+            name,
+            type,
+            OR: [{ status: 'DETECTED' }, { updatedAt: { gte: windowStart } }],
+          },
+          orderBy: { createdAt: 'desc' },
         });
 
         let isNewTrend = false;

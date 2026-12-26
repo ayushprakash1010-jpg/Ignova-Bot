@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Activity, ArrowRight, Layers, Loader2, Play } from "lucide-react";
+import { toast } from "sonner";
 import {
   Card,
   CardContent,
@@ -11,81 +15,108 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Activity, Layers, Play } from "lucide-react";
-import Link from "next/link";
-import { toast } from "sonner";
+import { LoadError } from "@/components/load-error";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { trendName } from "@/lib/labels";
+
+interface Trend {
+  id: string;
+  name: string;
+  type: "TECHNOLOGY" | "CATEGORY" | "LOCATION";
+  articleCount: number;
+  createdAt: string;
+  updatedAt: string;
+  /** The post written about it, if there is one. */
+  draftId: string | null;
+  /** False while trend writing is turned off. */
+  canGenerate: boolean;
+}
+
+const TYPE_LABELS: Record<Trend["type"], string> = {
+  TECHNOLOGY: "Technology",
+  CATEGORY: "Topic",
+  LOCATION: "Place",
+};
 
 export default function TrendsPage() {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [trends, setTrends] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchTrends = async () => {
-    setLoading(true);
-    try {
-      const res = await apiClient.get("/trends");
-      setTrends(res.data || res);
-    } catch (_err) {
-      console.error(_err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchTrends();
-  }, []);
+  const router = useRouter();
+  const {
+    data: trends,
+    isLoading,
+    error,
+    refetch,
+  } = useApiGet<Trend[]>("/trends?take=60");
+  const [isDetecting, setIsDetecting] = useState(false);
+  // The trend a post is being written about.
+  const [writingId, setWritingId] = useState<string | null>(null);
 
   const handleRunDetection = async () => {
+    setIsDetecting(true);
     try {
       await apiClient.post("/trends/run-detection");
-      toast.success("Detection triggered", {
-        description: "Macro trends are being analyzed.",
-      });
-      setTimeout(fetchTrends, 2000);
-    } catch {
-      toast.error("An error occurred");
+      await refetch();
+      toast.success("Checked the articles of the last 7 days.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't look for trends."));
+    } finally {
+      setIsDetecting(false);
     }
   };
 
   const handleGenerate = async (id: string) => {
+    setWritingId(id);
     try {
-      await apiClient.post(`/trends/${id}/generate`);
-      toast.success("Generation started", {
-        description: "A trend report is being written.",
-      });
-      setTimeout(fetchTrends, 2000);
-    } catch {
-      toast.error("An error occurred");
+      const res = await apiClient.post(`/trends/${id}/generate`);
+      toast.success("The post is ready for review.");
+      router.push(`/dashboard/content/${res.data.draftId}`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't write the post."));
+      setWritingId(null);
     }
   };
 
   return (
-    <div className="flex-1 space-y-4 p-8 pt-6">
-      <div className="flex items-center justify-between space-y-2">
+    <div className="flex-1 space-y-4 p-4 pt-6 md:p-8 md:pt-6">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Macro Trends</h2>
+          <h1 className="text-3xl font-bold tracking-tight">Macro Trends</h1>
           <p className="text-muted-foreground mt-1">
-            Detect industry-wide shifts across technology, categories, and
-            locations based on aggregated article scores.
+            Technologies, topics and places that several strong articles write
+            about in the same week.
+            {trends?.length &&
+              !trends[0].canGenerate &&
+              " Writing posts about them is turned off, so this list is for reading."}
           </p>
         </div>
-        <Button onClick={handleRunDetection}>
-          <Play className="mr-2 h-4 w-4" /> Run Detection
+        <Button
+          onClick={handleRunDetection}
+          disabled={isDetecting}
+          className="self-start md:self-auto"
+        >
+          {isDetecting ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <Play className="mr-2 h-4 w-4" />
+          )}
+          {isDetecting ? "Looking..." : "Look for trends now"}
         </Button>
       </div>
 
-      {loading ? (
-        <div className="py-8">Analyzing trends...</div>
+      {isLoading ? (
+        <p className="py-8 text-muted-foreground">Loading trends...</p>
+      ) : !trends ? (
+        <LoadError
+          message={getApiErrorMessage(error, "Couldn't load the trends.")}
+          onRetry={refetch}
+        />
       ) : trends.length === 0 ? (
-        <div className="text-muted-foreground py-8 border-2 border-dashed rounded-lg p-8 text-center flex flex-col items-center justify-center">
+        <div className="text-muted-foreground border-2 border-dashed rounded-lg p-8 text-center flex flex-col items-center justify-center">
           <Activity className="h-10 w-10 mb-4 text-muted-foreground/50" />
           <p>No macro trends detected yet.</p>
           <p className="text-sm">
-            Trends require high-impact articles within a concentrated time
-            window.
+            A trend needs at least five strong articles within a week.
           </p>
         </div>
       ) : (
@@ -93,62 +124,54 @@ export default function TrendsPage() {
           {trends.map((trend) => (
             <Card key={trend.id} className="flex flex-col">
               <CardHeader className="pb-3">
-                <div className="flex justify-between items-start mb-2">
-                  <Badge
-                    variant={
-                      trend.type === "TECHNOLOGY"
-                        ? "default"
-                        : trend.type === "CATEGORY"
-                          ? "secondary"
-                          : "outline"
-                    }
-                  >
-                    {trend.type}
-                  </Badge>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground bg-muted px-2 py-1 rounded-full flex items-center">
-                      <Activity className="w-3 h-3 mr-1" />
-                      Score: {trend.score.toFixed(1)}
-                    </span>
-                  </div>
-                </div>
+                <Badge variant="outline" className="mb-2">
+                  {TYPE_LABELS[trend.type]}
+                </Badge>
                 <CardTitle className="text-xl leading-tight">
-                  {trend.name}
+                  {trendName(trend.name)}
                 </CardTitle>
                 <CardDescription className="text-xs mt-1">
-                  Detected {new Date(trend.createdAt).toLocaleDateString()}
+                  First seen {new Date(trend.createdAt).toLocaleDateString()},
+                  last seen {new Date(trend.updatedAt).toLocaleDateString()}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex-1">
-                <div className="flex items-center text-sm mb-4">
+                <p className="flex items-center text-sm">
                   <Layers className="w-4 h-4 mr-2 text-muted-foreground" />
-                  <span className="font-medium">{trend.articleCount}</span>
-                  <span className="text-muted-foreground ml-1">
-                    supporting articles
-                  </span>
-                </div>
-                {trend.status === "PROCESSED" && (
-                  <p className="text-sm text-green-600 bg-green-50 dark:bg-green-900/20 px-3 py-2 rounded-md">
-                    Trend report generated.
-                  </p>
-                )}
+                  {trend.articleCount} articles
+                </p>
               </CardContent>
-              <CardFooter className="pt-4 border-t gap-2 flex-col">
-                {trend.status === "DETECTED" ? (
+              {trend.draftId ? (
+                <CardFooter className="pt-4 border-t">
                   <Button
+                    variant="outline"
                     className="w-full"
-                    onClick={() => handleGenerate(trend.id)}
+                    nativeButton={false}
+                    render={
+                      <Link href={`/dashboard/content/${trend.draftId}`} />
+                    }
                   >
-                    Generate Trend Report
+                    Open its post <ArrowRight className="ml-1 h-3.5 w-3.5" />
                   </Button>
-                ) : (
-                  <Link href="/dashboard/content" className="w-full">
-                    <Button variant="outline" className="w-full">
-                      View Generated Post
+                </CardFooter>
+              ) : (
+                trend.canGenerate && (
+                  <CardFooter className="pt-4 border-t">
+                    <Button
+                      className="w-full"
+                      disabled={writingId !== null}
+                      onClick={() => handleGenerate(trend.id)}
+                    >
+                      {writingId === trend.id && (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      )}
+                      {writingId === trend.id
+                        ? "Writing, up to a minute..."
+                        : "Write a post"}
                     </Button>
-                  </Link>
-                )}
-              </CardFooter>
+                  </CardFooter>
+                )
+              )}
             </Card>
           ))}
         </div>

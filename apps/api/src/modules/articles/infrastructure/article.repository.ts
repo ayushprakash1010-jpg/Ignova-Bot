@@ -1,6 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { ArticleStatus, ArticleTopic, Article } from '@prisma/client';
+import { ArticleStatus, ArticleTopic, Prisma } from '@prisma/client';
+
+const LIST_INCLUDE = {
+  source: { select: { name: true } },
+  analysis: { select: { eventCategory: true, impactScore: true } },
+} satisfies Prisma.ArticleInclude;
 
 @Injectable()
 export class ArticleRepository {
@@ -28,10 +33,7 @@ export class ArticleRepository {
         skip,
         take,
         orderBy: { publishedAt: 'desc' },
-        include: {
-          source: { select: { name: true } },
-          analysis: { select: { eventCategory: true, impactScore: true } },
-        },
+        include: LIST_INCLUDE,
       }),
       this.prisma.article.count({ where }),
     ]);
@@ -39,17 +41,21 @@ export class ArticleRepository {
     return { items, total };
   }
 
+  /** Best matches first, in the same shape as `findMany` returns them. */
   async search(query: string, take = 20) {
-    // PostgreSQL Full Text Search
-    // to_tsquery('english', 'search_term')
-    const results = await this.prisma.$queryRaw<Article[]>`
-      SELECT * FROM "articles"
+    const matches = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "articles"
       WHERE "status" != 'SKIPPED'
       AND to_tsvector('english', title || ' ' || coalesce(raw_text, '')) @@ plainto_tsquery('english', ${query})
       ORDER BY ts_rank(to_tsvector('english', title || ' ' || coalesce(raw_text, '')), plainto_tsquery('english', ${query})) DESC
       LIMIT ${take}
     `;
-    return results;
+    const articles = await this.prisma.article.findMany({
+      where: { id: { in: matches.map(({ id }) => id) } },
+      include: LIST_INCLUDE,
+    });
+    const byId = new Map(articles.map((article) => [article.id, article]));
+    return matches.flatMap(({ id }) => byId.get(id) ?? []);
   }
 
   async findById(id: string) {

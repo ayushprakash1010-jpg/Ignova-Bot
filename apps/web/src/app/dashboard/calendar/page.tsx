@@ -32,6 +32,7 @@ import {
   PUBLISH_POLL_MS,
 } from "@/lib/scheduled-post";
 import { ConfirmPostOutcome } from "@/components/confirm-post-outcome";
+import { LoadError } from "@/components/load-error";
 
 type StatusFilter = "ALL" | "QUEUED" | "PUBLISHED" | "FAILED";
 
@@ -364,13 +365,7 @@ export default function CalendarPage() {
           <Loader2 className="w-4 h-4 animate-spin" /> Loading calendar...
         </div>
       ) : loadError ? (
-        <div className="py-8 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center gap-3">
-          <AlertTriangle className="h-8 w-8 text-rose-600 dark:text-rose-400" />
-          <p className="text-muted-foreground">{loadError}</p>
-          <Button size="sm" variant="outline" onClick={() => void load()}>
-            Try again
-          </Button>
-        </div>
+        <LoadError message={loadError} onRetry={() => void load()} />
       ) : posts.length === 0 ? (
         <div className="text-muted-foreground py-8 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center">
           <CalendarIcon className="h-10 w-10 mb-4 text-muted-foreground/50" />

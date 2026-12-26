@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { Sliders } from "lucide-react";
+import { LoadError } from "@/components/load-error";
 
 const codeClass = "text-xs bg-muted px-1 py-0.5 rounded";
 
@@ -57,6 +58,9 @@ export default function SettingsPage() {
   const [isLinkedInConnected, setIsLinkedInConnected] = useState(false);
   const [isBufferConfigured, setIsBufferConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Goes up with each "Try again", which loads everything once more.
+  const [attempt, setAttempt] = useState(0);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -73,10 +77,13 @@ export default function SettingsPage() {
     const fetchStatus = async () => {
       try {
         const res = await apiClient.get("/auth/me");
+        setLoadError(null);
         setIsLinkedInConnected(res.data.hasLinkedInConnection === true);
         setIsBufferConfigured(res.data.isBufferConfigured === true);
 
-        try {
+        // Only admins and editors may read these.
+        const role = session?.user.role;
+        if (role === "ADMIN" || role === "EDITOR") {
           const tRes = await apiClient.get("/admin/feature-flags/thresholds");
           const t = (tRes?.data || tRes) as {
             analysisThreshold?: number;
@@ -96,17 +103,15 @@ export default function SettingsPage() {
           if (t?.maxDailyPillarDrafts !== undefined) {
             setMaxDailyPillarDrafts(t.maxDailyPillarDrafts.toString());
           }
-        } catch {
-          // Non-admin or route not available
         }
       } catch (e) {
-        console.error("Failed to check status", e);
+        setLoadError(getApiErrorMessage(e, "Couldn't load your settings."));
       } finally {
         setLoading(false);
       }
     };
     fetchStatus();
-  }, [session]);
+  }, [session, attempt]);
 
   const handleDisconnect = async () => {
     try {
@@ -114,8 +119,7 @@ export default function SettingsPage() {
       setIsLinkedInConnected(false);
       toast.success("LinkedIn disconnected successfully.");
     } catch (e) {
-      console.error("Failed to disconnect", e);
-      toast.error("Failed to disconnect LinkedIn.");
+      toast.error(getApiErrorMessage(e, "Failed to disconnect LinkedIn."));
     }
   };
 
@@ -156,8 +160,7 @@ export default function SettingsPage() {
       });
       toast.success("Quality thresholds updated successfully!");
     } catch (e) {
-      console.error("Failed to update thresholds", e);
-      toast.error("Failed to update thresholds.");
+      toast.error(getApiErrorMessage(e, "Failed to update thresholds."));
     } finally {
       setThresholdLoading(false);
     }
@@ -191,8 +194,23 @@ export default function SettingsPage() {
     }
   };
 
+  if (loadError) {
+    return (
+      <div className="p-4 pt-6 md:p-8 max-w-4xl mx-auto">
+        <LoadError
+          message={loadError}
+          onRetry={() => {
+            setLoading(true);
+            setLoadError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex-1 space-y-4 p-8 pt-6 max-w-4xl mx-auto">
+    <div className="flex-1 space-y-4 p-4 pt-6 md:p-8 md:pt-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between space-y-2">
         <h2 className="text-3xl font-bold tracking-tight">
           Integrations & Settings

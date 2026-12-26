@@ -228,33 +228,20 @@ export function LinkedInPostPreview({
           </div>
         )}
 
-        {/* SOCIAL COUNTS */}
-        <div className="px-4 py-1 flex items-center justify-between border-b border-[#e0dfdc]">
-          <div className="flex items-center gap-1 text-[#00000099]">
-            <div className="flex items-center">
-              <span className="text-[16px] leading-none">👍</span>
-              <span className="text-[16px] leading-none -ml-1">💡</span>
-              <span className="text-[16px] leading-none -ml-1">👏</span>
-            </div>
-            <span className="text-[12px] ml-1">184</span>
-          </div>
-          <div className="flex items-center gap-3 text-[12px] text-[#00000099]">
-            <span>14 comments</span>
-            <span>6 reposts</span>
-          </div>
-        </div>
-
-        {/* ACTION BAR */}
-        <div className="flex items-center px-1 py-1">
+        {/* Looks like the feed, does nothing here. */}
+        <div
+          aria-hidden
+          className="flex items-center px-1 py-1 border-t border-[#e0dfdc]"
+        >
           {[
             { icon: ThumbsUp, label: "Like", rotate: false },
             { icon: MessageSquare, label: "Comment", rotate: false },
             { icon: Repeat2, label: "Repost", rotate: false },
             { icon: Send, label: "Send", rotate: true },
           ].map(({ icon: Icon, label, rotate }) => (
-            <button
+            <span
               key={label}
-              className="flex items-center justify-center gap-1.5 py-3 px-2 flex-1 rounded-sm text-[#00000099] hover:text-[#0a66c2] hover:bg-[#00000014] transition-colors"
+              className="flex items-center justify-center gap-1.5 py-3 px-2 flex-1 text-[#00000099]"
             >
               <Icon
                 className={`w-[18px] h-[18px] ${rotate ? "-rotate-45" : ""}`}
@@ -263,7 +250,7 @@ export function LinkedInPostPreview({
               <span className="text-[13px] font-semibold hidden sm:inline">
                 {label}
               </span>
-            </button>
+            </span>
           ))}
         </div>
       </div>

@@ -31,6 +31,8 @@ import {
   useAnalyticsAiUsage,
   useAnalyticsPromptPerformance,
 } from "@/lib/api/hooks/useAnalytics";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { LoadError } from "@/components/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Activity, Brain, CheckCircle, Database, FileText } from "lucide-react";
 
@@ -64,22 +66,51 @@ const StatCard = ({ title, value, icon: Icon, loading }: StatCardProps) => (
 export default function AnalyticsPage() {
   const [period, setPeriod] = useState("30d");
 
-  const { data: overview, isLoading: loadingOverview } =
-    useAnalyticsOverview(period);
-  const { data: funnel, isLoading: loadingFunnel } = useAnalyticsFunnel(period);
-  const { data: timeSeries, isLoading: loadingTimeSeries } =
-    useAnalyticsTimeSeries(period);
-  const { data: companies, isLoading: loadingCompanies } =
-    useAnalyticsTopCompanies(period);
-  const { data: cities, isLoading: loadingCities } =
-    useAnalyticsTopCities(period);
-  const { data: categories, isLoading: loadingCategories } =
-    useAnalyticsCategories(period);
-  const { data: sources, isLoading: loadingSources } =
-    useAnalyticsSources(period);
-  const { data: aiUsage, isLoading: loadingAi } = useAnalyticsAiUsage(period);
-  const { data: prompts, isLoading: loadingPrompts } =
-    useAnalyticsPromptPerformance(period);
+  const overviewQuery = useAnalyticsOverview(period);
+  const funnelQuery = useAnalyticsFunnel(period);
+  const timeSeriesQuery = useAnalyticsTimeSeries(period);
+  const companiesQuery = useAnalyticsTopCompanies(period);
+  const citiesQuery = useAnalyticsTopCities(period);
+  const categoriesQuery = useAnalyticsCategories(period);
+  const sourcesQuery = useAnalyticsSources(period);
+  const aiUsageQuery = useAnalyticsAiUsage(period);
+  const promptsQuery = useAnalyticsPromptPerformance(period);
+  const failed = [
+    overviewQuery,
+    funnelQuery,
+    timeSeriesQuery,
+    companiesQuery,
+    citiesQuery,
+    categoriesQuery,
+    sourcesQuery,
+    aiUsageQuery,
+    promptsQuery,
+  ].filter((query) => query.isError);
+
+  // Missing data would show as zeros, which look like real results.
+  if (failed.length > 0) {
+    return (
+      <div className="p-4 md:p-8">
+        <LoadError
+          message={getApiErrorMessage(
+            failed[0].error,
+            "Couldn't load the analytics.",
+          )}
+          onRetry={() => failed.forEach((query) => void query.refetch())}
+        />
+      </div>
+    );
+  }
+
+  const { data: overview, isLoading: loadingOverview } = overviewQuery;
+  const { data: funnel, isLoading: loadingFunnel } = funnelQuery;
+  const { data: timeSeries, isLoading: loadingTimeSeries } = timeSeriesQuery;
+  const { data: companies, isLoading: loadingCompanies } = companiesQuery;
+  const { data: cities, isLoading: loadingCities } = citiesQuery;
+  const { data: categories, isLoading: loadingCategories } = categoriesQuery;
+  const { data: sources, isLoading: loadingSources } = sourcesQuery;
+  const { data: aiUsage, isLoading: loadingAi } = aiUsageQuery;
+  const { data: prompts, isLoading: loadingPrompts } = promptsQuery;
 
   return (
     <div className="p-8 space-y-8 animate-in fade-in zoom-in duration-500">

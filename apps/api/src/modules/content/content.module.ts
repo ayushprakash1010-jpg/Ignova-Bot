@@ -4,6 +4,7 @@ import { ContentGenerationProcessor } from './application/content-generation.pro
 import { ClusterGenerationProcessor } from './application/cluster-generation.processor';
 import { TrendGenerationProcessor } from './application/trend-generation.processor';
 import { ContentController } from './presentation/content.controller';
+import { TrendDraftsController } from './presentation/trend-drafts.controller';
 import { OriginalContentCron } from './application/original-content.cron';
 import { DraftQualityService } from './application/draft-quality.service';
 import { DraftWriterService } from './application/draft-writer.service';
@@ -15,7 +16,7 @@ import { SourcesModule } from '../sources/sources.module';
 
 @Module({
   imports: [SourcesModule],
-  controllers: [ContentController],
+  controllers: [ContentController, TrendDraftsController],
   providers: [
     DraftQualityService,
     StyleExamplesService,
