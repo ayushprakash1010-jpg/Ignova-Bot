@@ -3,8 +3,10 @@ import { OnEvent, EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { DomainEvents } from '@ignova/shared-types';
-import { DraftWriterService, dominantTopic } from './draft-writer.service';
-import { startOfIstDay } from './content-generation.processor';
+import { startOfIstDay } from '../../../common/utils/ist-time';
+import { publishersToCredit } from '../../sources/domain/publisher';
+import { dominantTopic } from '../domain/topics';
+import { DraftWriterService } from './draft-writer.service';
 
 @Injectable()
 export class ClusterGenerationProcessor {
@@ -65,16 +67,8 @@ export class ClusterGenerationProcessor {
       );
       if (relevantArticles.length < 2) return;
 
-      const publishers = [
-        ...new Set(
-          relevantArticles
-            .map((a) => a.source?.name)
-            .filter((name): name is string => !!name),
-        ),
-      ].slice(0, 3);
-
-      const articleNotes = relevantArticles
-        .slice(0, 6)
+      const usedArticles = relevantArticles.slice(0, 6);
+      const articleNotes = usedArticles
         .map(
           (a, i) =>
             `${i + 1}. ${a.title}${a.analysis?.summary ? `\n${a.analysis.summary}` : ''}`,
@@ -88,24 +82,26 @@ export class ClusterGenerationProcessor {
         contextId: cluster.id,
         material: {
           title: cluster.theme || undefined,
-          sourceName: publishers.join(', ') || undefined,
+          sourceName: publishersToCredit(usedArticles).join(', ') || undefined,
           summary: cluster.synthesisText,
           sourceText: articleNotes,
+          originalText: usedArticles
+            .map((a) => `${a.title}\n\n${a.rawText || ''}`)
+            .join('\n\n'),
         },
       });
 
-      if (written.variants.length === 0) return;
+      if (written.variants.length === 0) {
+        this.logger.warn(
+          `No draft for cluster ${cluster.id}: ${written.skipReason ?? 'the writer returned no posts'}`,
+        );
+        return;
+      }
 
       const draft = await this.contentRepository.createDraftWithVersions({
         clusterId: cluster.id,
-        brandVoiceId: written.brandVoiceId,
-        targetPlatform: 'LINKEDIN',
         sourceType: 'CLUSTER',
-        topicKey: written.topicKey,
-        versions: written.variants,
-        promptKey: written.promptKey,
-        promptVersion: written.promptVersion,
-        sourceText: written.factText,
+        written,
       });
 
       this.logger.log(

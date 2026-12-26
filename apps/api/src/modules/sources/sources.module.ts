@@ -5,6 +5,7 @@ import { CreateSourceUseCase } from './application/use-cases/create-source.use-c
 import { UpdateSourceUseCase } from './application/use-cases/update-source.use-case';
 import { DeleteSourceUseCase } from './application/use-cases/delete-source.use-case';
 import { TriggerCrawlUseCase } from './application/use-cases/trigger-crawl.use-case';
+import { SyncCatalogUseCase } from './application/use-cases/sync-catalog.use-case';
 import { SourceRepository } from './infrastructure/source.repository';
 import { SsrfGuardService } from '../../common/security/ssrf-guard.service';
 import { CrawlSchedulerService } from './application/crawl-scheduler.service';
@@ -31,6 +32,7 @@ import { AiNewsHunterCron } from './application/ai-news-hunter.cron';
     UpdateSourceUseCase,
     DeleteSourceUseCase,
     TriggerCrawlUseCase,
+    SyncCatalogUseCase,
     SourceRepository,
     SsrfGuardService,
     CrawlSchedulerService,

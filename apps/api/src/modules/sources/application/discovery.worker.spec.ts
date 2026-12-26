@@ -1,147 +1,211 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { getQueueToken } from '@nestjs/bullmq';
+import { Logger } from '@nestjs/common';
+import { DAY_MS } from '../../../common/utils/ist-time';
 import { DiscoveryWorker } from './discovery.worker';
-import { SourceRepository } from '../infrastructure/source.repository';
-import { AdapterFactory } from '../infrastructure/adapters/adapter.factory';
-import { DeduplicationEngine } from './deduplication.engine';
-import { ArticleExtractorService } from './article-extractor.service';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { QUEUES } from '../../../infrastructure/queue/queue.constants';
+
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
 describe('DiscoveryWorker', () => {
+  const source = {
+    id: 's1',
+    name: 'Quality Digest',
+    status: 'ACTIVE',
+    type: 'RSS',
+    url: 'https://feed.example/rss',
+    tags: ['MANUFACTURING_IN_INDIA'],
+  };
+
+  let sourceRepository: Record<string, jest.Mock>;
+  let adapter: { fetch: jest.Mock };
+  let dedup: Record<string, jest.Mock>;
+  let extractor: { extractFromUrl: jest.Mock };
+  let analysisQueue: { add: jest.Mock };
+  let prisma: any;
   let worker: DiscoveryWorker;
-  let adapterFactory: any;
-  let mockAdapter: any;
-  let deduplicationEngine: any;
-  let sourceRepository: any;
 
-  beforeEach(async () => {
-    mockAdapter = {
-      fetch: jest.fn(),
-    };
+  const crawl = (job: object = {}) =>
+    worker.process({
+      data: { sourceId: 's1', trigger: 'SCHEDULED' },
+      attemptsMade: 0,
+      opts: { attempts: 2 },
+      ...job,
+    } as any);
+  const saved = () =>
+    prisma.article.create.mock.calls.map(([{ data }]: any) => data);
+  const history = () =>
+    sourceRepository.recordCrawlHistory.mock.calls.at(-1)![0];
 
-    adapterFactory = {
-      getAdapter: jest.fn().mockReturnValue(mockAdapter),
-    };
-
-    deduplicationEngine = {
-      generateHash: jest.fn().mockReturnValue('testhash'),
-      isDuplicate: jest.fn(),
-      isSyntacticDuplicate: jest.fn(),
-    };
-
+  beforeEach(() => {
+    for (const level of ['log', 'warn', 'error'] as const) {
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
+    }
     sourceRepository = {
-      findById: jest.fn(),
+      findById: jest.fn().mockResolvedValue(source),
       recordCrawlHistory: jest.fn(),
       incrementArticleCount: jest.fn(),
-      update: jest.fn(),
+    };
+    adapter = { fetch: jest.fn() };
+    dedup = {
+      generateHash: jest.fn((url: string, title: string) => `${url}|${title}`),
+      isDuplicate: jest.fn().mockResolvedValue(false),
+      isKnownUrl: jest.fn().mockResolvedValue(false),
+      isSyntacticDuplicate: jest.fn().mockResolvedValue(false),
+    };
+    extractor = {
+      extractFromUrl: jest.fn((url: string) =>
+        Promise.resolve({
+          resolvedUrl: url,
+          fullText: 'The line now changes over in nine minutes. '.repeat(10),
+          siteName: 'Feed Example',
+        }),
+      ),
+    };
+    analysisQueue = { add: jest.fn() };
+    prisma = {
+      article: { create: jest.fn().mockResolvedValue({ id: 'a1' }) },
+      source: { update: jest.fn().mockResolvedValue({}) },
     };
 
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        DiscoveryWorker,
-        { provide: SourceRepository, useValue: sourceRepository },
-        { provide: AdapterFactory, useValue: adapterFactory },
-        { provide: DeduplicationEngine, useValue: deduplicationEngine },
-        {
-          provide: ArticleExtractorService,
-          useValue: {
-            extractFromUrl: jest.fn().mockResolvedValue({
-              resolvedUrl: 'http://test.com/1',
-              fullText: 'Extracted industrial manufacturing article text.',
-              imageUrl: null,
-            }),
-          },
-        },
-        { provide: EventEmitter2, useValue: { emit: jest.fn() } },
-        {
-          provide: PrismaService,
-          useValue: {
-            article: { create: jest.fn().mockResolvedValue({ id: 'a1' }) },
-            source: { update: jest.fn().mockResolvedValue({}) },
-          },
-        },
-        // BullMQ analysis queue mock (needed after CRIT-04 fix: pipeline is now queue-driven)
-        {
-          provide: getQueueToken(QUEUES.ANALYSIS),
-          useValue: { add: jest.fn() },
-        },
-      ],
-    }).compile();
-
-    worker = module.get<DiscoveryWorker>(DiscoveryWorker);
+    worker = new DiscoveryWorker(
+      sourceRepository as any,
+      { getAdapter: () => adapter } as any,
+      dedup as any,
+      extractor as any,
+      analysisQueue as any,
+      prisma,
+    );
   });
 
-  it('should be defined', () => {
-    expect(worker).toBeDefined();
-  });
+  afterEach(() => jest.restoreAllMocks());
 
-  it('successfully processes a job for a valid RSS feed', async () => {
-    sourceRepository.findById.mockResolvedValue({
-      id: 's1',
-      status: 'ACTIVE',
-      type: 'RSS',
-      url: 'http://test.com/rss',
-    });
-    mockAdapter.fetch.mockResolvedValue([
-      { title: 'A1', url: 'http://test.com/1' },
+  it('saves a new story with its full text and publisher, and queues the analysis', async () => {
+    adapter.fetch.mockResolvedValue([
+      { title: 'Plant cuts changeover', url: 'https://feed.example/1' },
     ]);
-    deduplicationEngine.isDuplicate.mockResolvedValue(false); // not a duplicate
-    deduplicationEngine.isSyntacticDuplicate.mockResolvedValue(false); // not a syntactic duplicate
+    await crawl();
 
-    await worker.process({ data: { sourceId: 's1' } } as any);
-
-    expect(adapterFactory.getAdapter).toHaveBeenCalledWith('RSS');
-    expect(mockAdapter.fetch).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'http://test.com/rss' }),
-    );
-    expect(sourceRepository.recordCrawlHistory).toHaveBeenCalledWith(
+    expect(saved()).toEqual([
       expect.objectContaining({
-        articlesFound: 1,
-        articlesNew: 1,
-        articlesDedup: 0,
-        errors: 0,
+        title: 'Plant cuts changeover',
+        publisher: 'Feed Example',
+        rawText: expect.stringContaining('nine minutes'),
+        topic: 'MANUFACTURING_IN_INDIA',
+        imageUrl: expect.stringMatching(/^https:\/\/.+\/api\/og\?/),
       }),
-    );
+    ]);
+    expect(analysisQueue.add).toHaveBeenCalledWith('analyze-article', {
+      articleId: 'a1',
+    });
+    expect(history()).toMatchObject({ articlesFound: 1, articlesNew: 1 });
   });
 
-  it('skips stale archive articles (>21 days old) and video/gallery stubs before extracting', async () => {
-    const oldDate = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
-    sourceRepository.findById.mockResolvedValue({
-      id: 's1',
-      status: 'ACTIVE',
-      type: 'RSS',
-      name: 'ET',
-      url: 'http://test.com/rss',
-    });
-    mockAdapter.fetch.mockResolvedValue([
+  it('skips videos, old stories and blocked publishers before opening them', async () => {
+    adapter.fetch.mockResolvedValue([
       {
-        title: 'Old 2023 PLI story',
-        url: 'http://test.com/old-2023',
-        publishedAt: oldDate,
+        title: 'Old',
+        url: 'https://feed.example/old',
+        publishedAt: daysAgo(20),
+      },
+      { title: 'Clip', url: 'https://feed.example/videoshow/1.cms' },
+      {
+        title: 'Release',
+        url: 'https://news.google.com/rss/articles/x',
+        publisherUrl: 'https://www.openpr.com',
       },
       {
-        title: 'Video clip',
-        url: 'https://economictimes.indiatimes.com/industry/videoshow/12345.cms',
-        publishedAt: new Date(),
-      },
-      {
-        title: 'Fresh plant story',
-        url: 'http://test.com/fresh',
-        publishedAt: new Date(),
+        title: 'Fresh',
+        url: 'https://feed.example/new',
+        publishedAt: daysAgo(2),
       },
     ]);
-    deduplicationEngine.isDuplicate.mockResolvedValue(false);
-    deduplicationEngine.isSyntacticDuplicate.mockResolvedValue(false);
+    await crawl();
 
-    await worker.process({ data: { sourceId: 's1' } } as any);
+    expect(saved().map(({ title }: any) => title)).toEqual(['Fresh']);
+    expect(extractor.extractFromUrl).toHaveBeenCalledTimes(1);
+    expect(history()).toMatchObject({ articlesFound: 4, articlesNew: 1 });
+  });
 
-    expect(sourceRepository.recordCrawlHistory).toHaveBeenCalledWith(
-      expect.objectContaining({
-        articlesFound: 3,
-        articlesNew: 1,
-      }),
+  it('accepts older stories from a lean or Six Sigma source', async () => {
+    sourceRepository.findById.mockResolvedValue({
+      ...source,
+      tags: ['SIX_SIGMA'],
+    });
+    adapter.fetch.mockResolvedValue([
+      {
+        title: 'A Cpk case',
+        url: 'https://feed.example/cpk',
+        publishedAt: daysAgo(45),
+      },
+    ]);
+    await crawl();
+
+    expect(saved()).toHaveLength(1);
+  });
+
+  it('does not save a story whose link is known, even with a new headline', async () => {
+    dedup.isKnownUrl.mockResolvedValue(true);
+    adapter.fetch.mockResolvedValue([
+      { title: 'Reworded headline', url: 'https://feed.example/1' },
+    ]);
+    await crawl();
+
+    expect(saved()).toEqual([]);
+    expect(extractor.extractFromUrl).not.toHaveBeenCalled();
+    expect(history()).toMatchObject({ articlesNew: 0, articlesDedup: 1 });
+  });
+
+  it('drops a Google News link that leads to a known or blocked page', async () => {
+    adapter.fetch.mockResolvedValue([
+      { title: 'One', url: 'https://news.google.com/rss/articles/1' },
+      { title: 'Two', url: 'https://news.google.com/rss/articles/2' },
+    ]);
+    extractor.extractFromUrl
+      .mockResolvedValueOnce({ resolvedUrl: 'https://feed.example/known' })
+      .mockResolvedValueOnce({ resolvedUrl: 'https://www.einnews.com/pr/2' });
+    dedup.isKnownUrl.mockImplementation((url: string) =>
+      Promise.resolve(url === 'https://feed.example/known'),
     );
+    await crawl();
+
+    expect(saved()).toEqual([]);
+  });
+
+  it('clears the last error after a good crawl', async () => {
+    adapter.fetch.mockResolvedValue([]);
+    await crawl();
+
+    expect(prisma.source.update).toHaveBeenCalledWith({
+      where: { id: 's1' },
+      data: { lastCrawledAt: expect.any(Date), errorCount: 0, lastError: null },
+    });
+  });
+
+  it('records why a feed could not be read, and counts a crawl once however often it is retried', async () => {
+    adapter.fetch.mockRejectedValue(new Error('Nothing at this address'));
+
+    await expect(crawl({ attemptsMade: 0 })).rejects.toThrow('Nothing at');
+    expect(prisma.source.update).toHaveBeenLastCalledWith({
+      where: { id: 's1' },
+      data: { lastError: 'Nothing at this address' },
+    });
+
+    await expect(crawl({ attemptsMade: 1 })).rejects.toThrow('Nothing at');
+    expect(prisma.source.update).toHaveBeenLastCalledWith({
+      where: { id: 's1' },
+      data: {
+        errorCount: { increment: 1 },
+        lastError: 'Nothing at this address',
+      },
+    });
+    expect(history()).toMatchObject({ errors: 1, articlesFound: 0 });
+  });
+
+  it('does nothing for a paused source', async () => {
+    sourceRepository.findById.mockResolvedValue({
+      ...source,
+      status: 'PAUSED',
+    });
+    await crawl();
+
+    expect(adapter.fetch).not.toHaveBeenCalled();
   });
 });

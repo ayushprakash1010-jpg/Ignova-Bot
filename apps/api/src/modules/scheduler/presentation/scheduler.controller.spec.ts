@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { SchedulerController } from './scheduler.controller';
 
 function setup(
@@ -23,7 +23,6 @@ function setup(
         status: draftStatus,
         carouselPdfUrl: null,
         customImageUrl: null,
-        article: { imageUrl: 'https://img.example/cover.png' },
       }),
       update: jest.fn().mockResolvedValue({}),
     },
@@ -34,11 +33,9 @@ function setup(
         .mockImplementation(({ data }) =>
           Promise.resolve({ id: 'new', ...data }),
         ),
-      update: jest
-        .fn()
-        .mockImplementation(({ data }) =>
-          Promise.resolve({ id: 'post-1', ...data }),
-        ),
+      // 1: the post was still in the status that was read.
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'post-1' }),
     },
     oAuthConnection: {
       findFirst: jest
@@ -69,6 +66,21 @@ function setup(
   );
   return { controller, prisma, publisherCron };
 }
+
+/** Sets up a controller that finds this post by its id. */
+function setupWithPost(post: Record<string, unknown>) {
+  const context = setup();
+  context.prisma.scheduledPost.findUnique.mockResolvedValue({
+    id: 'post-1',
+    draftId: 'draft-1',
+    publishingChannel: 'buffer',
+    publishConfirmed: null,
+    ...post,
+  });
+  return context;
+}
+
+const LATER = { scheduledFor: '2026-12-10T05:00:00.000Z' };
 
 describe('SchedulerController', () => {
   describe('schedulePost', () => {
@@ -125,25 +137,27 @@ describe('SchedulerController', () => {
       });
 
       expect(prisma.scheduledPost.create).not.toHaveBeenCalled();
-      expect(prisma.scheduledPost.update).toHaveBeenCalledWith({
-        where: { id: 'post-1' },
+      expect(prisma.scheduledPost.updateMany).toHaveBeenCalledWith({
+        where: { id: 'post-1', status: 'CANCELED' },
         data: expect.objectContaining({
           status: 'QUEUED',
           scheduledFor: new Date('2026-12-09T05:00:00.000Z'),
           errorMessage: null,
           publishedUrl: null,
+          publishConfirmed: null,
         }),
       });
     });
 
-    it('refuses to double-schedule a queued draft', async () => {
-      const { controller } = setup({
-        existingPost: { id: 'post-1', status: 'QUEUED' },
-      });
-      await expect(
-        controller.schedulePost({ draftId: 'draft-1' }),
-      ).rejects.toThrow('already scheduled');
-    });
+    it.each(['QUEUED', 'PUBLISHING'])(
+      'refuses to double-schedule a draft that is %s',
+      async (status) => {
+        const { controller } = setup({ existingPost: { id: 'p', status } });
+        await expect(
+          controller.schedulePost({ draftId: 'draft-1' }),
+        ).rejects.toThrow('already scheduled');
+      },
+    );
 
     it('rejects invalid dates and unapproved drafts', async () => {
       await expect(
@@ -163,18 +177,15 @@ describe('SchedulerController', () => {
 
   describe('retryPost', () => {
     it('re-queues a failed post now and starts a publish run', async () => {
-      const { controller, prisma, publisherCron } = setup();
-      prisma.scheduledPost.findUnique.mockResolvedValue({
-        id: 'post-1',
-        draftId: 'draft-1',
+      const { controller, prisma, publisherCron } = setupWithPost({
         status: 'FAILED',
         publishingChannel: 'personal',
       });
 
       await controller.retryPost('post-1', { publishingChannel: 'buffer' });
 
-      expect(prisma.scheduledPost.update).toHaveBeenCalledWith({
-        where: { id: 'post-1' },
+      expect(prisma.scheduledPost.updateMany).toHaveBeenCalledWith({
+        where: { id: 'post-1', status: 'FAILED' },
         data: expect.objectContaining({
           status: 'QUEUED',
           errorMessage: null,
@@ -186,63 +197,143 @@ describe('SchedulerController', () => {
     });
 
     it('only retries failed posts', async () => {
-      const { controller, prisma } = setup();
-      prisma.scheduledPost.findUnique.mockResolvedValue({
-        id: 'post-1',
-        status: 'PUBLISHED',
-      });
+      const { controller } = setupWithPost({ status: 'PUBLISHED' });
       await expect(controller.retryPost('post-1', {})).rejects.toThrow(
         'Only failed posts',
       );
+    });
+
+    it('does not start a second publish run for a second click', async () => {
+      const { controller, prisma, publisherCron } = setupWithPost({
+        status: 'FAILED',
+      });
+      // The first click already moved the post on.
+      prisma.scheduledPost.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(controller.retryPost('post-1')).rejects.toThrow(
+        ConflictException,
+      );
+      expect(publisherCron.publishDuePosts).not.toHaveBeenCalled();
+      expect(prisma.contentDraft.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a failed post that may be on LinkedIn', () => {
+    const unknown = { status: 'FAILED', publishConfirmed: false };
+
+    it.each([
+      ['retry', (c: SchedulerController) => c.retryPost('post-1')],
+      [
+        'reschedule',
+        (c: SchedulerController) => c.reschedulePost('post-1', LATER),
+      ],
+      ['cancel', (c: SchedulerController) => c.cancelScheduledPost('post-1')],
+    ])('blocks %s until someone has looked', async (_action, act) => {
+      const { controller, prisma } = setupWithPost(unknown);
+
+      await expect(act(controller)).rejects.toThrow(
+        'may already be on LinkedIn',
+      );
+      expect(prisma.scheduledPost.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('closes it as published when it is there', async () => {
+      const { controller, prisma } = setupWithPost(unknown);
+
+      await controller.confirmOutcome('post-1', { live: true });
+
+      expect(prisma.scheduledPost.updateMany).toHaveBeenCalledWith({
+        where: { id: 'post-1', status: 'FAILED' },
+        data: {
+          status: 'PUBLISHED',
+          publishConfirmed: true,
+          errorMessage: null,
+        },
+      });
+      expect(prisma.contentDraft.update).toHaveBeenCalledWith({
+        where: { id: 'draft-1' },
+        data: { status: 'PUBLISHED' },
+      });
+    });
+
+    it('allows sending again when it is not there, also after "Accepted"', async () => {
+      for (const status of ['FAILED', 'PUBLISHED']) {
+        const { controller, prisma } = setupWithPost({
+          status,
+          publishConfirmed: false,
+        });
+
+        await controller.confirmOutcome('post-1', { live: false });
+
+        expect(prisma.scheduledPost.updateMany).toHaveBeenCalledWith({
+          where: { id: 'post-1', status },
+          data: expect.objectContaining({
+            status: 'FAILED',
+            publishConfirmed: null,
+          }),
+        });
+      }
+    });
+
+    it('has nothing to confirm when the outcome is known', async () => {
+      for (const post of [
+        { status: 'PUBLISHED', publishConfirmed: true },
+        { status: 'FAILED', publishConfirmed: null },
+        { status: 'QUEUED', publishConfirmed: null },
+      ]) {
+        const { controller } = setupWithPost(post);
+        await expect(
+          controller.confirmOutcome('post-1', { live: false }),
+        ).rejects.toThrow(BadRequestException);
+      }
     });
   });
 
   describe('reschedulePost', () => {
     it('puts a failed post back in the queue', async () => {
-      const { controller, prisma } = setup();
-      prisma.scheduledPost.findUnique.mockResolvedValue({
-        id: 'post-1',
-        status: 'FAILED',
-      });
+      const { controller, prisma } = setupWithPost({ status: 'FAILED' });
 
-      await controller.reschedulePost('post-1', {
-        scheduledFor: '2026-12-10T05:00:00.000Z',
-      });
+      await controller.reschedulePost('post-1', LATER);
 
-      expect(prisma.scheduledPost.update).toHaveBeenCalledWith({
-        where: { id: 'post-1' },
+      expect(prisma.scheduledPost.updateMany).toHaveBeenCalledWith({
+        where: { id: 'post-1', status: 'FAILED' },
         data: {
-          scheduledFor: new Date('2026-12-10T05:00:00.000Z'),
+          scheduledFor: new Date(LATER.scheduledFor),
           status: 'QUEUED',
           errorMessage: null,
         },
       });
     });
 
-    it('does not reschedule published posts', async () => {
-      const { controller, prisma } = setup();
-      prisma.scheduledPost.findUnique.mockResolvedValue({
-        id: 'post-1',
-        status: 'PUBLISHED',
-      });
-      await expect(
-        controller.reschedulePost('post-1', {
-          scheduledFor: '2026-12-10T05:00:00.000Z',
-        }),
-      ).rejects.toThrow('Only queued or failed posts');
-    });
+    it.each(['PUBLISHED', 'PUBLISHING', 'CANCELED'])(
+      'does not reschedule a post that is %s',
+      async (status) => {
+        const { controller } = setupWithPost({ status });
+        await expect(
+          controller.reschedulePost('post-1', LATER),
+        ).rejects.toThrow('Only queued or failed posts');
+      },
+    );
   });
 
   describe('cancelScheduledPost', () => {
-    it('refuses to cancel a published post', async () => {
-      const { controller, prisma } = setup();
-      prisma.scheduledPost.findUnique.mockResolvedValue({
-        id: 'post-1',
-        draftId: 'draft-1',
-        status: 'PUBLISHED',
-      });
+    it.each([
+      ['PUBLISHED', 'cannot be cancelled'],
+      ['PUBLISHING', 'no longer be cancelled'],
+    ])('refuses to cancel a post that is %s', async (status, message) => {
+      const { controller, prisma } = setupWithPost({ status });
       await expect(controller.cancelScheduledPost('post-1')).rejects.toThrow(
-        'cannot be cancelled',
+        message,
+      );
+      expect(prisma.contentDraft.update).not.toHaveBeenCalled();
+    });
+
+    it('leaves the draft alone when a publish run got to the post first', async () => {
+      const { controller, prisma } = setupWithPost({ status: 'QUEUED' });
+      prisma.scheduledPost.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(controller.cancelScheduledPost('post-1')).rejects.toThrow(
+        'has just changed',
       );
       expect(prisma.contentDraft.update).not.toHaveBeenCalled();
     });

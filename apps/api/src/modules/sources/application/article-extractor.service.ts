@@ -71,8 +71,9 @@ export interface ExtractedArticlePayload {
   resolvedUrl: string;
   title?: string;
   author?: string;
+  /** The page's own og:site_name. */
+  siteName?: string;
   fullText?: string;
-  imageUrl?: string | null;
 }
 
 @Injectable()
@@ -85,7 +86,7 @@ export class ArticleExtractorService {
 
   /**
    * Resolves Google News wrapper URLs to the canonical publisher URL when possible,
-   * extracts full readable article text via Readability + linkedom, and validates og:image.
+   * and extracts the full readable article text via Readability + linkedom.
    */
   async extractFromUrl(rawUrl: string): Promise<ExtractedArticlePayload> {
     let resolvedUrl = rawUrl;
@@ -100,7 +101,7 @@ export class ArticleExtractorService {
           resolvedUrl = decoded;
         } else {
           // Avoid re-downloading Google News's JS wrapper page when decoding fails.
-          return { resolvedUrl, imageUrl: null };
+          return { resolvedUrl };
         }
       }
 
@@ -125,12 +126,12 @@ export class ArticleExtractorService {
       }
 
       if (!response.ok) {
-        return { resolvedUrl, imageUrl: null };
+        return { resolvedUrl };
       }
 
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('text/html')) {
-        return { resolvedUrl, imageUrl: null };
+        return { resolvedUrl };
       }
 
       // Guard memory on Render Free 512MB: cap HTML string at 1.5MB
@@ -139,15 +140,7 @@ export class ArticleExtractorService {
         rawHtml.length > 1_500_000 ? rawHtml.slice(0, 1_500_000) : rawHtml;
 
       const $ = cheerio.load(html);
-      const rawImage =
-        $('meta[property="og:image"]').attr('content') ||
-        $('meta[name="twitter:image"]').attr('content') ||
-        $('meta[property="og:image:url"]').attr('content') ||
-        $('meta[name="twitter:image:src"]').attr('content');
-
-      const validatedImage = rawImage
-        ? await this.validateImageUrl(rawImage.trim(), resolvedUrl)
-        : null;
+      const siteName = $('meta[property="og:site_name"]').attr('content');
 
       // Parse full readable text with Readability + linkedom
       let fullText = '';
@@ -191,12 +184,12 @@ export class ArticleExtractorService {
         resolvedUrl,
         title: title?.trim(),
         author: author?.trim(),
+        siteName: siteName?.trim(),
         fullText: fullText || undefined,
-        imageUrl: validatedImage,
       };
     } catch (err: any) {
       this.logger.debug(`Extraction skipped for ${rawUrl}: ${err.message}`);
-      return { resolvedUrl, imageUrl: null };
+      return { resolvedUrl };
     }
   }
 
@@ -278,64 +271,6 @@ export class ArticleExtractorService {
       }
 
       return null;
-    } catch {
-      return null;
-    }
-  }
-
-  async validateImageUrl(
-    rawImageUrl: string,
-    pageUrl: string,
-  ): Promise<string | null> {
-    try {
-      let resolved = rawImageUrl;
-      if (resolved.startsWith('//')) {
-        resolved = `https:${resolved}`;
-      } else if (resolved.startsWith('/') || !resolved.startsWith('http')) {
-        resolved = new URL(resolved, pageUrl).toString();
-      }
-
-      this.ssrfGuard.assertSafeUrl(resolved);
-
-      const lower = resolved.toLowerCase();
-      if (
-        lower.endsWith('.svg') ||
-        lower.includes('favicon') ||
-        lower.includes('1x1') ||
-        lower.includes('pixel') ||
-        lower.includes('spacer') ||
-        lower.includes('logo-small') ||
-        lower.includes('googleusercontent.com') ||
-        lower.includes('news.google.com')
-      ) {
-        return null;
-      }
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const headRes = await fetch(resolved, {
-        method: 'HEAD',
-        headers: { 'User-Agent': this.userAgent },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-
-      if (!headRes.ok) {
-        // Some CDNs block HEAD; allow if URL already looks like a real CDN image
-        return headRes.status === 405 ? resolved : null;
-      }
-
-      const contentType = headRes.headers.get('content-type') || '';
-      if (contentType && !contentType.startsWith('image/')) {
-        return null;
-      }
-
-      const len = Number(headRes.headers.get('content-length') || 0);
-      if (len > 0 && len < 4000) {
-        return null;
-      }
-
-      return resolved;
     } catch {
       return null;
     }

@@ -1,16 +1,17 @@
-import { Global, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { BullModule } from '@nestjs/bullmq';
+import { Global, Module, OnApplicationBootstrap } from '@nestjs/common';
+import { BullModule, BullRegistrar } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { QUEUES } from './queue.constants';
 import { BullBoardModule } from '@bull-board/nestjs';
 import { ExpressAdapter } from '@bull-board/express';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
-import * as basicAuth from 'express-basic-auth';
+import { bullBoardAccess } from './bull-board-access';
 
 @Global()
 @Module({
   imports: [
     BullModule.forRootAsync({
+      extraOptions: { manualRegistration: true },
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
@@ -45,9 +46,13 @@ import * as basicAuth from 'express-basic-auth';
       { name: QUEUES.EMBEDDING },
       { name: QUEUES.GENERATION },
     ),
-    BullBoardModule.forRoot({
-      route: '/admin/queues',
-      adapter: ExpressAdapter,
+    BullBoardModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        route: '/admin/queues',
+        adapter: ExpressAdapter,
+        middleware: bullBoardAccess(config),
+      }),
     }),
     BullBoardModule.forFeature(
       { name: QUEUES.CRAWL, adapter: BullMQAdapter },
@@ -58,21 +63,14 @@ import * as basicAuth from 'express-basic-auth';
   ],
   exports: [BullModule],
 })
-export class QueueModule implements NestModule {
-  constructor(private readonly config: ConfigService) {}
+export class QueueModule implements OnApplicationBootstrap {
+  constructor(private readonly registrar: BullRegistrar) {}
 
-  configure(consumer: MiddlewareConsumer) {
-    const user = this.config.get<string>('BULL_BOARD_USERNAME') || 'admin';
-    const pass = this.config.get<string>('BULL_BOARD_PASSWORD') || 'admin';
-
-    consumer
-      .apply(
-        basicAuth({
-          users: { [user]: pass },
-          challenge: true,
-          realm: 'Queue Dashboard',
-        }),
-      )
-      .forRoutes('/admin/queues*');
+  /**
+   * Workers start here, after every module is ready. Any earlier, and a job
+   * that waited in Redis runs before PrismaService has updated the database.
+   */
+  onApplicationBootstrap() {
+    this.registrar.register();
   }
 }

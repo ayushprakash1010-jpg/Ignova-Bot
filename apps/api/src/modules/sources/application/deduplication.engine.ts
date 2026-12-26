@@ -2,6 +2,27 @@ import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 
+/** The words of a headline that matter when comparing it with another. */
+export function titleWords(title: string): Set<string> {
+  return new Set(
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, '')
+      .split(/\s+/)
+      .filter((word) => word.length > 2),
+  );
+}
+
+/** Shared words as a share of all words in the two headlines, from 0 to 1. */
+export function titleSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 && b.size === 0) return 1;
+  let shared = 0;
+  for (const word of a) {
+    if (b.has(word)) shared++;
+  }
+  return shared / (a.size + b.size - shared);
+}
+
 @Injectable()
 export class DeduplicationEngine {
   constructor(private readonly prisma: PrismaService) {}
@@ -25,30 +46,13 @@ export class DeduplicationEngine {
     return !!existing;
   }
 
-  private calculateJaccardSimilarity(str1: string, str2: string): number {
-    // Only compare words longer than 2 chars, alphanumeric
-    const tokenize = (s: string) =>
-      s
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, '')
-        .split(/\s+/)
-        .filter((w) => w.length > 2);
-
-    const set1 = new Set(tokenize(str1));
-    const set2 = new Set(tokenize(str2));
-
-    if (set1.size === 0 && set2.size === 0) return 1.0;
-    if (set1.size === 0 || set2.size === 0) return 0.0;
-
-    let intersectionSize = 0;
-    for (const item of set1) {
-      if (set2.has(item)) {
-        intersectionSize++;
-      }
-    }
-
-    const unionSize = set1.size + set2.size - intersectionSize;
-    return intersectionSize / unionSize;
+  /** The same link is the same article, even if a feed has reworded its headline. */
+  async isKnownUrl(url: string): Promise<boolean> {
+    const existing = await this.prisma.article.findFirst({
+      where: { externalUrl: url },
+      select: { id: true },
+    });
+    return !!existing;
   }
 
   async isSyntacticDuplicate(
@@ -63,12 +67,10 @@ export class DeduplicationEngine {
       select: { title: true },
     });
 
-    for (const article of recentArticles) {
-      if (this.calculateJaccardSimilarity(title, article.title) >= threshold) {
-        return true;
-      }
-    }
-
-    return false;
+    const words = titleWords(title);
+    return recentArticles.some(
+      (article) =>
+        titleSimilarity(words, titleWords(article.title)) >= threshold,
+    );
   }
 }

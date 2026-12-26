@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
 import {
   Plus,
   Search,
@@ -48,6 +50,27 @@ interface Source {
   category: string;
   compositeScore: number;
   totalArticles: number;
+  lastError?: string | null;
+  /** `retiredReason`: why the recommended list no longer has this source. */
+  config?: { retiredReason?: string } | null;
+}
+
+/** Names of the sources that POST /sources/sync-catalog changed. */
+interface SyncResult {
+  added: string[];
+  updated: string[];
+  paused: string[];
+}
+
+function syncSummary({ added, updated, paused }: SyncResult): string {
+  const parts = [
+    added.length && `${added.length} added`,
+    updated.length && `${updated.length} updated`,
+    paused.length && `${paused.length} paused`,
+  ].filter(Boolean);
+  return parts.length > 0
+    ? `Sources updated: ${parts.join(", ")}.`
+    : "Your sources are already up to date.";
 }
 
 export default function SourcesPage() {
@@ -63,6 +86,9 @@ export default function SourcesPage() {
     category: "RESEARCH",
   });
   const [sourceToDelete, setSourceToDelete] = useState<string | null>(null);
+  const { data: session } = useSession();
+  const [isSyncOpen, setIsSyncOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const fetchSources = async () => {
     try {
@@ -116,6 +142,20 @@ export default function SourcesPage() {
     }
   };
 
+  const handleSync = async () => {
+    setIsSyncing(true);
+    try {
+      const res = await apiClient.post("/sources/sync-catalog");
+      toast.success(syncSummary(res.data as SyncResult));
+      setIsSyncOpen(false);
+      fetchSources();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Failed to update the sources."));
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const handleAddSource = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSource.name || !newSource.url) {
@@ -157,97 +197,132 @@ export default function SourcesPage() {
             IIoT, Lean, Six Sigma &amp; leadership discovery.
           </p>
         </div>
-        <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-          <DialogTrigger
-            render={<Button className="bg-primary hover:bg-primary/90" />}
-          >
-            <Plus className="mr-2 h-4 w-4" /> Add Source
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
-            <form onSubmit={handleAddSource}>
-              <DialogHeader>
-                <DialogTitle>Add New Source</DialogTitle>
-                <DialogDescription>
-                  Add a new web or RSS source to feed into the content engine.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-4 items-center gap-4">
-                  <Label htmlFor="name" className="text-right">
-                    Name
-                  </Label>
-                  <Input
-                    id="name"
-                    value={newSource.name}
-                    onChange={(e) =>
-                      setNewSource({ ...newSource, name: e.target.value })
-                    }
-                    className="col-span-3"
-                    placeholder="e.g. Lean Enterprise Institute"
-                  />
-                </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                  <Label htmlFor="url" className="text-right">
-                    URL
-                  </Label>
-                  <Input
-                    id="url"
-                    value={newSource.url}
-                    onChange={(e) =>
-                      setNewSource({ ...newSource, url: e.target.value })
-                    }
-                    className="col-span-3"
-                    placeholder="https://..."
-                  />
-                </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                  <Label className="text-right">Type</Label>
-                  <Select
-                    value={newSource.type}
-                    onValueChange={(val) =>
-                      setNewSource({ ...newSource, type: val as string })
-                    }
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {session?.user.role === "ADMIN" && (
+            <Dialog open={isSyncOpen} onOpenChange={setIsSyncOpen}>
+              <DialogTrigger render={<Button variant="outline" />}>
+                <RefreshCw className="mr-2 h-4 w-4" /> Update recommended
+                sources
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-[460px]">
+                <DialogHeader>
+                  <DialogTitle>Update recommended sources?</DialogTitle>
+                  <DialogDescription>
+                    Adds feeds that are new on IGNOVA&apos;s recommended list,
+                    corrects the ones that changed, and pauses the ones that
+                    stopped working. Nothing is deleted. Sources you added
+                    yourself, and ones you paused, stay as they are.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="flex justify-end gap-2 mt-4">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setIsSyncOpen(false)}
+                    disabled={isSyncing}
                   >
-                    <SelectTrigger className="col-span-3">
-                      <SelectValue placeholder="Select type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="RSS">RSS Feed</SelectItem>
-                      <SelectItem value="WEB">Web Page</SelectItem>
-                      <SelectItem value="SITEMAP">Sitemap</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSync} disabled={isSyncing}>
+                    {isSyncing ? "Updating..." : "Update"}
+                  </Button>
                 </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                  <Label className="text-right">Category</Label>
-                  <Select
-                    value={newSource.category}
-                    onValueChange={(val) =>
-                      setNewSource({ ...newSource, category: val as string })
-                    }
-                  >
-                    <SelectTrigger className="col-span-3">
-                      <SelectValue placeholder="Select category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="RESEARCH">Research</SelectItem>
-                      <SelectItem value="NEWS">News</SelectItem>
-                      <SelectItem value="COMPANY_BLOG">Company Blog</SelectItem>
-                      <SelectItem value="GOVERNMENT">Government</SelectItem>
-                      <SelectItem value="EVENT">Event</SelectItem>
-                      <SelectItem value="SOCIAL">Social</SelectItem>
-                    </SelectContent>
-                  </Select>
+              </DialogContent>
+            </Dialog>
+          )}
+          <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+            <DialogTrigger
+              render={<Button className="bg-primary hover:bg-primary/90" />}
+            >
+              <Plus className="mr-2 h-4 w-4" /> Add Source
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-[425px]">
+              <form onSubmit={handleAddSource}>
+                <DialogHeader>
+                  <DialogTitle>Add New Source</DialogTitle>
+                  <DialogDescription>
+                    Add a new web or RSS source to feed into the content engine.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 py-4">
+                  <div className="grid grid-cols-4 items-center gap-4">
+                    <Label htmlFor="name" className="text-right">
+                      Name
+                    </Label>
+                    <Input
+                      id="name"
+                      value={newSource.name}
+                      onChange={(e) =>
+                        setNewSource({ ...newSource, name: e.target.value })
+                      }
+                      className="col-span-3"
+                      placeholder="e.g. Lean Enterprise Institute"
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 items-center gap-4">
+                    <Label htmlFor="url" className="text-right">
+                      URL
+                    </Label>
+                    <Input
+                      id="url"
+                      value={newSource.url}
+                      onChange={(e) =>
+                        setNewSource({ ...newSource, url: e.target.value })
+                      }
+                      className="col-span-3"
+                      placeholder="https://..."
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 items-center gap-4">
+                    <Label className="text-right">Type</Label>
+                    <Select
+                      value={newSource.type}
+                      onValueChange={(val) =>
+                        setNewSource({ ...newSource, type: val as string })
+                      }
+                    >
+                      <SelectTrigger className="col-span-3">
+                        <SelectValue placeholder="Select type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="RSS">RSS Feed</SelectItem>
+                        <SelectItem value="WEB">Web Page</SelectItem>
+                        <SelectItem value="SITEMAP">Sitemap</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid grid-cols-4 items-center gap-4">
+                    <Label className="text-right">Category</Label>
+                    <Select
+                      value={newSource.category}
+                      onValueChange={(val) =>
+                        setNewSource({ ...newSource, category: val as string })
+                      }
+                    >
+                      <SelectTrigger className="col-span-3">
+                        <SelectValue placeholder="Select category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="RESEARCH">Research</SelectItem>
+                        <SelectItem value="NEWS">News</SelectItem>
+                        <SelectItem value="COMPANY_BLOG">
+                          Company Blog
+                        </SelectItem>
+                        <SelectItem value="GOVERNMENT">Government</SelectItem>
+                        <SelectItem value="EVENT">Event</SelectItem>
+                        <SelectItem value="SOCIAL">Social</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-              </div>
-              <div className="flex justify-end">
-                <Button type="submit" disabled={addLoading}>
-                  {addLoading ? "Adding..." : "Add Source"}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
+                <div className="flex justify-end">
+                  <Button type="submit" disabled={addLoading}>
+                    {addLoading ? "Adding..." : "Add Source"}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <div className="flex gap-4 items-center">
@@ -335,6 +410,18 @@ export default function SourcesPage() {
                     </span>
                   </div>
                 </div>
+
+                {source.config?.retiredReason && source.status === "PAUSED" ? (
+                  <p className="mb-3 text-xs text-slate-600 dark:text-zinc-400">
+                    Paused: {source.config.retiredReason}
+                  </p>
+                ) : (
+                  source.lastError && (
+                    <p className="mb-3 text-xs break-words text-rose-700 dark:text-rose-300">
+                      Last crawl failed: {source.lastError}
+                    </p>
+                  )
+                )}
 
                 <div className="flex justify-between items-center pt-2 border-t border-slate-200 dark:border-zinc-800">
                   <span className="text-xs text-muted-foreground">

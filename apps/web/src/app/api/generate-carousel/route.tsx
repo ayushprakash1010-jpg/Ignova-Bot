@@ -1,12 +1,13 @@
 import { ImageResponse } from "next/og";
 import { put } from "@vercel/blob";
 import { PDFDocument } from "pdf-lib";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import {
   IGNOVA_BRAND,
   IGNOVA_TOPICS,
   IgnovaTopicKey,
 } from "@ignova/shared-types";
+import { withLogin } from "@/lib/auth/with-login";
 
 export const runtime = "nodejs";
 
@@ -277,7 +278,7 @@ async function renderSlidePng(
   return new Uint8Array(buf);
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withLogin(async (req) => {
   try {
     const body = await req.json();
     const {
@@ -361,4 +362,4 @@ export async function POST(req: NextRequest) {
         : "Failed to generate PDF carousel";
     return NextResponse.json({ error: message }, { status: 500 });
   }
-}
+});

@@ -116,6 +116,12 @@ interface TopicCoverage {
   needsAttention: boolean;
 }
 
+/** GET /system/status: what the background jobs could not do. */
+interface SystemProblem {
+  area: "job" | "queue" | "source";
+  message: string;
+}
+
 function lastPostLabel(days: number | null): string {
   if (days === null) return "No post in 60 days";
   if (days === 0) return "Last post today";
@@ -145,6 +151,14 @@ export default function DashboardPage() {
   const pillarsNeedingPosts = TOPICS.filter(
     (t) => coverageByTopic.get(t.key)?.needsAttention,
   ).length;
+
+  const { data: problems } = useQuery({
+    queryKey: ["dashboard", "system-status"],
+    queryFn: async () => {
+      const res = await apiClient.get("/system/status");
+      return res.data.problems as SystemProblem[];
+    },
+  });
 
   const { data: drafts, isLoading: loadingDrafts } = useQuery({
     queryKey: ["dashboard", "drafts"],
@@ -208,10 +222,29 @@ export default function DashboardPage() {
             {overview.postsFailed === 1
               ? "1 post failed to publish."
               : `${overview.postsFailed} posts failed to publish.`}{" "}
-            Open the Calendar to retry or reschedule.
+            Open the Calendar to see what to do.
           </span>
           <ArrowRight className="h-4 w-4 shrink-0" />
         </Link>
+      )}
+
+      {problems && problems.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 p-4 text-sm dark:text-amber-100"
+        >
+          <p className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {problems.length === 1
+              ? "One thing in the background needs attention"
+              : `${problems.length} things in the background need attention`}
+          </p>
+          <ul className="mt-1.5 list-disc space-y-1 pl-10 break-words">
+            {problems.map(({ message }) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

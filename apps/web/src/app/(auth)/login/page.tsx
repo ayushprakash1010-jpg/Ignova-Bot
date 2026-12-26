@@ -1,13 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { use, useState } from "react";
 import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import { IGNOVA_BRAND } from "@ignova/shared-types";
 import { ThemeToggle } from "@/components/theme-toggle";
+import type { LoginFailure } from "@/lib/auth/api-session";
 
-export default function LoginPage() {
-  const router = useRouter();
+const FAILURE_MESSAGES: Record<LoginFailure, string> = {
+  invalid: "The email address or password is wrong.",
+  disabled: "This account is switched off. Ask an administrator.",
+  too_many_attempts: "Too many attempts. Try again in 15 minutes.",
+  unreachable:
+    "The server is not answering. It may be starting up, so try again in a minute.",
+};
+
+/** The page to open after signing in. Addresses on other sites are ignored. */
+function destination(callbackUrl?: string): string {
+  const { origin } = window.location;
+  try {
+    const url = new URL(callbackUrl ?? "", origin);
+    if (url.origin === origin && url.pathname.startsWith("/dashboard")) {
+      return `${url.pathname}${url.search}`;
+    }
+  } catch {
+    // Not an address.
+  }
+  return "/dashboard";
+}
+
+export default function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reason?: string; callbackUrl?: string }>;
+}) {
+  const { reason, callbackUrl } = use(searchParams);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -25,16 +51,19 @@ export default function LoginPage() {
         password,
       });
 
-      if (result?.error) {
-        setError("Invalid credentials");
-      } else {
-        router.push("/dashboard");
+      if (!result?.error) {
+        // A full page load, so nothing from an earlier session is left over.
+        window.location.assign(destination(callbackUrl));
+        return;
       }
+      setError(
+        FAILURE_MESSAGES[result.code as LoginFailure] ??
+          FAILURE_MESSAGES.unreachable,
+      );
     } catch {
-      setError("An error occurred. Please try again.");
-    } finally {
-      setLoading(false);
+      setError(FAILURE_MESSAGES.unreachable);
     }
+    setLoading(false);
   };
 
   return (
@@ -61,8 +90,20 @@ export default function LoginPage() {
         </div>
 
         <form className="mt-6 space-y-6" onSubmit={handleSubmit}>
+          {reason === "expired" && !error && (
+            <div
+              role="status"
+              className="p-3 rounded bg-amber-50 border border-amber-200 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/40 dark:text-amber-200 text-sm"
+            >
+              Your session has expired. Sign in to continue where you left off.
+            </div>
+          )}
+
           {error && (
-            <div className="p-3 rounded bg-rose-50 border border-rose-200 text-rose-700 dark:bg-red-900/50 dark:border-red-500/50 dark:text-red-200 text-sm">
+            <div
+              role="alert"
+              className="p-3 rounded bg-rose-50 border border-rose-200 text-rose-700 dark:bg-red-900/50 dark:border-red-500/50 dark:text-red-200 text-sm"
+            >
               {error}
             </div>
           )}

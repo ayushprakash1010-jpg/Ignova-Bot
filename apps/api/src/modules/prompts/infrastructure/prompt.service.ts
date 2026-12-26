@@ -4,16 +4,8 @@ import { PromptTemplate, PromptVersion } from './prompt.types';
 
 @Injectable()
 export class PromptService {
-  // In MVP, we just use 'v1' as active always since we don't have DB persistence for active version yet.
-  // We can add a simple active memory registry.
+  // Choices made through the admin endpoint. They last until the next restart.
   private activeVersions: Record<string, string> = {};
-
-  constructor() {
-    // Initialize all to v1
-    for (const key of Object.keys(PROMPT_REGISTRY)) {
-      this.activeVersions[key] = 'v1';
-    }
-  }
 
   getActive(key: string): PromptVersion {
     const template = PROMPT_REGISTRY[key];
@@ -21,7 +13,7 @@ export class PromptService {
       throw new NotFoundException(`Prompt template ${key} not found`);
     }
 
-    const activeVersion = this.activeVersions[key] || 'v1';
+    const activeVersion = this.activeVersions[key] ?? template.activeVersion;
     const version = template.versions.find((v) => v.version === activeVersion);
 
     if (!version) {

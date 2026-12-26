@@ -15,6 +15,7 @@ import { LlmService } from '../llm/llm.service';
 import { ObservabilityService } from '../observability/observability.service';
 import { BrandVoiceService } from '../brand-intelligence/application/brand-voice.service';
 import { FeedbackService } from '../feedback/application/feedback.service';
+import { JobRunService } from '../job-runs/application/job-run.service';
 import { ArticleExtractorService } from '../sources/application/article-extractor.service';
 
 /**
@@ -30,6 +31,7 @@ const EXTERNAL_DEPENDENCIES: unknown[] = [
   ObservabilityService,
   BrandVoiceService,
   FeedbackService,
+  JobRunService,
   ArticleExtractorService,
   EventEmitter2,
   ConfigService,

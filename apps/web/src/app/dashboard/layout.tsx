@@ -34,7 +34,7 @@ export default async function DashboardLayout({
       <form
         action={async () => {
           "use server";
-          await signOut();
+          await signOut({ redirectTo: "/login" });
         }}
       >
         <button className="w-full text-left px-3 py-2 text-sm text-rose-600 hover:bg-rose-50 dark:text-red-400 dark:hover:bg-slate-800 rounded-md transition-colors">

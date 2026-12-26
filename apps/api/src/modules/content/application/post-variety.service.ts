@@ -6,11 +6,12 @@ import {
   POST_FORMATS,
   WriterSourceKind,
 } from '../../prompts/templates/writer/post-formats';
+import { openingLine } from '../domain/post-checks';
 
 /** Variants written per draft. */
 export const FORMATS_PER_DRAFT = 3;
-/** Recent drafts whose opening lines the writer is told to avoid. */
-const OPENINGS_TO_AVOID = 6;
+/** Recent drafts whose opening lines a new post must not repeat. */
+const OPENINGS_TO_AVOID = 30;
 /** Formats unused for longer than this count as never used. */
 const ROTATION_WINDOW_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -40,18 +41,8 @@ export function pickFormats(
   return catalog.filter((name) => chosen.has(name));
 }
 
-/** First non-empty line of a post, cut to a prompt-friendly length. */
-export function openingLine(post: string, maxLength = 200): string {
-  const first =
-    (post || '')
-      .split('\n')
-      .map((line) => line.trim())
-      .find(Boolean) ?? '';
-  return first.length > maxLength ? `${first.slice(0, maxLength - 1)}…` : first;
-}
-
 /**
- * Keeps a topic's posts from all looking alike: rotates the post formats and
+ * Keeps posts from all looking alike: rotates the post formats per topic and
  * collects recent opening lines for the writer to avoid. Both are best-effort;
  * a database error falls back to the defaults instead of failing generation.
  */
@@ -89,16 +80,20 @@ export class PostVarietyService {
     }
   }
 
-  /** Opening lines of the latest drafts on a topic (the version that publishes). */
-  async recentOpenings(
-    topicKey: ArticleTopic,
-    limit = OPENINGS_TO_AVOID,
-  ): Promise<string[]> {
+  /**
+   * Opening lines of the latest drafts (the version that publishes). All topics
+   * count, since followers see them in one feed. Pass a draft id to leave that
+   * draft's own opening out.
+   */
+  async recentOpenings(exceptDraftId?: string): Promise<string[]> {
     try {
       const drafts = await this.prisma.contentDraft.findMany({
-        where: { topicKey, status: { notIn: ['REJECTED', 'ARCHIVED'] } },
+        where: {
+          status: { notIn: ['REJECTED', 'ARCHIVED'] },
+          ...(exceptDraftId ? { id: { not: exceptDraftId } } : {}),
+        },
         orderBy: { createdAt: 'desc' },
-        take: limit,
+        take: OPENINGS_TO_AVOID,
         select: {
           selectedVersionId: true,
           versions: {

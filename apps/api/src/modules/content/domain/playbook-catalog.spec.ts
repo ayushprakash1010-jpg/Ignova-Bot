@@ -1,6 +1,6 @@
 import { ArticleTopic } from '@prisma/client';
 import { PLAYBOOK_CATALOG } from './playbook-catalog';
-import { extractCheckableNumbers } from '../application/draft-quality.service';
+import { extractCheckableNumbers } from './post-checks';
 import { BANNED_PHRASES } from '../../prompts/templates/writer/writing-rules';
 
 describe('PLAYBOOK_CATALOG', () => {
