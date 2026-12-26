@@ -1,4 +1,13 @@
-import { Controller, Get, Put, Body, Param, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
+import { ToggleFlagDto, UpdateThresholdsDto } from './dtos/feature-flags.dto';
 import { FeatureFlagsService } from './feature-flags.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -20,15 +29,7 @@ export class FeatureFlagsController {
   @Put('thresholds')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async updateThresholds(
-    @Body()
-    body: {
-      analysisThreshold?: number;
-      hunterThreshold?: number;
-      maxDailyArticleDrafts?: number;
-      maxDailyPillarDrafts?: number;
-      maxDailyClusterDrafts?: number;
-      tier1OverrideScore?: number;
-    },
+    @Body() body: UpdateThresholdsDto,
     @CurrentUser() user: any,
   ) {
     await this.featureFlagsService.setThresholds(body, user.id);
@@ -45,9 +46,13 @@ export class FeatureFlagsController {
   @Roles(UserRole.ADMIN)
   async toggleFlag(
     @Param('key') key: string,
-    @Body('value') value: boolean,
+    @Body() { value }: ToggleFlagDto,
     @CurrentUser() user: any,
   ) {
+    // Other settings hold numbers, which "true" would overwrite.
+    if (!key.startsWith('feature.')) {
+      throw new BadRequestException('Only feature.* settings can be switched');
+    }
     await this.featureFlagsService.setFlag(key, value, user.id);
     return { success: true, key, value };
   }

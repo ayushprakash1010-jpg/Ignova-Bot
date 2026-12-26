@@ -9,6 +9,7 @@ import {
   titleWords,
 } from './deduplication.engine';
 import { ArticleExtractorService } from './article-extractor.service';
+import { GoogleNewsService, NewsStory } from './google-news.service';
 import { Queue } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
 import { QUEUES } from '../../../infrastructure/queue/queue.constants';
@@ -18,25 +19,15 @@ import {
   IGNOVA_TOPIC_KEYS,
   IgnovaTopicKey,
 } from '@ignova/shared-types';
-import * as Parser from 'rss-parser';
 import { z } from 'zod';
 import { buildCoverUrl, webBaseUrl } from '../../../common/utils/cover-url';
 import { DAY_MS } from '../../../common/utils/ist-time';
 import { usesExternalCron } from '../../../common/utils/runtime-mode';
 import { JobRunService } from '../../job-runs/application/job-run.service';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
-import {
-  HUNTER_SEARCHES,
-  STORY_WINDOW_DAYS,
-  googleNewsSearchUrl,
-} from '../domain/news-search';
-import {
-  RSS_SOURCE_FIELD,
-  googleNewsPublisher,
-  resolvePublisher,
-  stripPublisherSuffix,
-} from '../domain/publisher';
-import { isBlockedPublisher, isWorthReading } from '../domain/story-filter';
+import { HUNTER_SEARCHES, STORY_WINDOW_DAYS } from '../domain/news-search';
+import { resolvePublisher } from '../domain/publisher';
+import { isBlockedPublisher } from '../domain/story-filter';
 
 /** Stories shown to the AI per topic, newest first. */
 const MAX_CANDIDATES = 25;
@@ -48,27 +39,10 @@ const SAME_STORY = 0.72;
 const MIN_ARTICLE_CHARS = 200;
 const HUNTER_URL = 'https://news.google.com/ignova-hunter';
 
-interface HunterCandidate {
-  title: string;
-  url: string;
-  publisher?: string;
-  publishedAt: Date;
-}
-
 /** What is already in the inbox, so the AI isn't asked about it again. */
 interface KnownStories {
   urls: Set<string>;
   titles: Array<Set<string>>;
-}
-
-/** The feed's publish date, or now if it is missing, invalid or in the future. */
-export function parsePublishedAt(value?: string, now = new Date()): Date {
-  const date = value ? new Date(value) : null;
-  const valid =
-    date &&
-    !Number.isNaN(date.getTime()) &&
-    date.getTime() <= now.getTime() + DAY_MS;
-  return valid ? date : now;
 }
 
 const picksSchema = z.object({
@@ -92,10 +66,6 @@ const picksSchema = z.object({
 @Injectable()
 export class AiNewsHunterCron {
   private readonly logger = new Logger(AiNewsHunterCron.name);
-  private readonly rssParser = new Parser<
-    Record<string, unknown>,
-    { source?: unknown }
-  >({ customFields: { item: [RSS_SOURCE_FIELD as never] } });
 
   constructor(
     private readonly prisma: PrismaService,
@@ -103,6 +73,7 @@ export class AiNewsHunterCron {
     private readonly promptService: PromptService,
     private readonly deduplicationEngine: DeduplicationEngine,
     private readonly extractor: ArticleExtractorService,
+    private readonly googleNews: GoogleNewsService,
     private readonly configService: ConfigService,
     private readonly jobRuns: JobRunService,
     @InjectQueue(QUEUES.ANALYSIS) private readonly analysisQueue: Queue,
@@ -211,28 +182,15 @@ export class AiNewsHunterCron {
   private async findCandidates(
     topicKey: IgnovaTopicKey,
     known: KnownStories,
-  ): Promise<HunterCandidate[]> {
-    const maxAgeDays = STORY_WINDOW_DAYS[topicKey];
-    const feed = await this.rssParser.parseURL(
-      googleNewsSearchUrl(HUNTER_SEARCHES[topicKey], maxAgeDays),
-    );
+  ): Promise<NewsStory[]> {
+    const stories = (
+      await this.googleNews.search(
+        HUNTER_SEARCHES[topicKey],
+        STORY_WINDOW_DAYS[topicKey],
+      )
+    ).sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
 
-    const stories = feed.items
-      .flatMap((item) => {
-        if (!item.title || !item.link) return [];
-        const publisher = googleNewsPublisher(item.source);
-        return {
-          title: stripPublisherSuffix(item.title, publisher.name),
-          url: item.link,
-          publisher: publisher.name,
-          publisherUrl: publisher.url,
-          publishedAt: parsePublishedAt(item.pubDate),
-        };
-      })
-      .filter((story) => isWorthReading(story, maxAgeDays))
-      .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
-
-    const fresh: HunterCandidate[] = [];
+    const fresh: NewsStory[] = [];
     for (const story of stories) {
       const words = titleWords(story.title);
       if (
@@ -248,10 +206,7 @@ export class AiNewsHunterCron {
     return fresh;
   }
 
-  private async choose(
-    topicKey: IgnovaTopicKey,
-    candidates: HunterCandidate[],
-  ) {
+  private async choose(topicKey: IgnovaTopicKey, candidates: NewsStory[]) {
     const prompt = this.promptService.render(
       this.promptService.getActive('news-hunter'),
       {
@@ -274,7 +229,7 @@ export class AiNewsHunterCron {
 
   /** Reads the full story and queues it. False when it turns out to be known or blocked. */
   private async save(
-    candidate: HunterCandidate,
+    candidate: NewsStory,
     topic: IgnovaTopicKey,
     sourceId: string,
   ): Promise<boolean> {

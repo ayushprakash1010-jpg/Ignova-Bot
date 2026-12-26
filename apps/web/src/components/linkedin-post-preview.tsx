@@ -88,7 +88,7 @@ export function LinkedInPostPreview({
       <div className="bg-white rounded-lg border border-[#e0dfdc] shadow-sm overflow-hidden">
         {/* HEADER */}
         <div className="flex items-start justify-between px-4 pt-4 pb-2">
-          <div className="flex items-start gap-3">
+          <div className="flex min-w-0 items-start gap-3">
             <Avatar className="w-[52px] h-[52px] rounded-[4px] shrink-0 border border-[#e0dfdc]">
               {authorAvatar ? (
                 <AvatarImage src={authorAvatar} alt={authorName} />
@@ -112,7 +112,7 @@ export function LinkedInPostPreview({
                   + Follow
                 </span>
               </div>
-              <span className="text-[12px] text-[#00000099] leading-tight mt-[1px] truncate max-w-[300px]">
+              <span className="text-[12px] text-[#00000099] leading-tight mt-[1px] truncate">
                 {authorTitle}
               </span>
               <div className="flex items-center gap-1 text-[12px] text-[#00000099] mt-[2px]">
@@ -123,9 +123,9 @@ export function LinkedInPostPreview({
             </div>
           </div>
 
-          <button className="p-1.5 rounded-full hover:bg-[#00000014] text-[#00000099] transition-colors">
+          <span aria-hidden className="p-1.5 text-[#00000099]">
             <MoreHorizontal className="w-5 h-5" strokeWidth={1.5} />
-          </button>
+          </span>
         </div>
 
         {/* BODY TEXT */}
@@ -228,33 +228,20 @@ export function LinkedInPostPreview({
           </div>
         )}
 
-        {/* SOCIAL COUNTS */}
-        <div className="px-4 py-1 flex items-center justify-between border-b border-[#e0dfdc]">
-          <div className="flex items-center gap-1 text-[#00000099]">
-            <div className="flex items-center">
-              <span className="text-[16px] leading-none">👍</span>
-              <span className="text-[16px] leading-none -ml-1">💡</span>
-              <span className="text-[16px] leading-none -ml-1">👏</span>
-            </div>
-            <span className="text-[12px] ml-1">184</span>
-          </div>
-          <div className="flex items-center gap-3 text-[12px] text-[#00000099]">
-            <span>14 comments</span>
-            <span>6 reposts</span>
-          </div>
-        </div>
-
-        {/* ACTION BAR */}
-        <div className="flex items-center px-1 py-1">
+        {/* Looks like the feed, does nothing here. */}
+        <div
+          aria-hidden
+          className="flex items-center px-1 py-1 border-t border-[#e0dfdc]"
+        >
           {[
             { icon: ThumbsUp, label: "Like", rotate: false },
             { icon: MessageSquare, label: "Comment", rotate: false },
             { icon: Repeat2, label: "Repost", rotate: false },
             { icon: Send, label: "Send", rotate: true },
           ].map(({ icon: Icon, label, rotate }) => (
-            <button
+            <span
               key={label}
-              className="flex items-center justify-center gap-1.5 py-3 px-2 flex-1 rounded-sm text-[#00000099] hover:text-[#0a66c2] hover:bg-[#00000014] transition-colors"
+              className="flex items-center justify-center gap-1.5 py-3 px-2 flex-1 text-[#00000099]"
             >
               <Icon
                 className={`w-[18px] h-[18px] ${rotate ? "-rotate-45" : ""}`}
@@ -263,12 +250,12 @@ export function LinkedInPostPreview({
               <span className="text-[13px] font-semibold hidden sm:inline">
                 {label}
               </span>
-            </button>
+            </span>
           ))}
         </div>
       </div>
 
-      <p className="text-[11px] text-center text-slate-500 mt-2">
+      <p className="text-[11px] text-center text-slate-600 mt-2">
         Feed simulation — preview before publishing
       </p>
     </div>

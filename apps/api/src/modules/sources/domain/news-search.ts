@@ -1,4 +1,5 @@
 import { IgnovaTopicKey } from '@ignova/shared-types';
+import { DAY_MS } from '../../../common/utils/ist-time';
 
 /**
  * How old a story may be, by topic. Plant news dates within days, while a good
@@ -32,6 +33,16 @@ export function storyWindowDays(topics: readonly string[] = []): number {
 export function googleNewsSearchUrl(query: string, days: number): string {
   const search = encodeURIComponent(`when:${days}d ${query}`);
   return `https://news.google.com/rss/search?q=${search}&hl=en-IN&gl=IN&ceid=IN:en`;
+}
+
+/** The feed's publish date, or now if it is missing, invalid or in the future. */
+export function parsePublishedAt(value?: string, now = new Date()): Date {
+  const date = value ? new Date(value) : null;
+  const valid =
+    date &&
+    !Number.isNaN(date.getTime()) &&
+    date.getTime() <= now.getTime() + DAY_MS;
+  return valid ? date : now;
 }
 
 /**

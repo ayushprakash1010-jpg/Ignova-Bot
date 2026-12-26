@@ -13,6 +13,9 @@ describe('WebAdapter', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest
+      .spyOn(SsrfGuardService.prototype as any, 'resolve')
+      .mockResolvedValue(['93.184.216.34']);
     fetchMock.mockReset();
     jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
   });

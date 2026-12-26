@@ -2,9 +2,8 @@
  * Database changes this version needs, run by PrismaService each time the API
  * starts: Render's free plan has no shell to run migrations from.
  *
- * They repeat prisma/migrations/20261225120000_publishing_safety_and_job_runs
- * (a spec keeps the two the same), so `prisma migrate deploy` can run before or
- * after them. Each statement must be safe to run any number of times.
+ * They repeat the migrations from 20261225120000 on (a spec keeps the two the
+ * same), so `prisma migrate deploy` can run before or after them. Each statement must be safe to run any number of times.
  */
 export const SCHEMA_UPDATES: readonly string[] = [
   `ALTER TYPE "ScheduleStatus" ADD VALUE IF NOT EXISTS 'PUBLISHING' BEFORE 'PUBLISHED'`,
@@ -52,6 +51,11 @@ export const SCHEMA_UPDATES: readonly string[] = [
       'Keep LinkedIn posts crisp and mobile-first: one or two short sentences per paragraph and a specific opening line.'
     )
     WHERE 'Keep LinkedIn posts crisp and mobile-first: short 1-2 line paragraphs, sharp opening hook under 210 characters, and an actionable closing question.' = ANY ("guidelines")`,
+
+  `ALTER TABLE "content_drafts"
+    ADD COLUMN IF NOT EXISTS "reject_reason" VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS "reject_note" VARCHAR(500),
+    ADD COLUMN IF NOT EXISTS "rejected_at" TIMESTAMPTZ(6)`,
 ];
 
 /** Fails when something the code reads or writes is still missing. */
@@ -59,6 +63,7 @@ export const SCHEMA_CHECK = `
   SELECT 'PUBLISHING'::"ScheduleStatus",
     post."publish_started_at", post."publish_confirmed",
     draft."source_notes", draft."cover_headline",
+    draft."reject_reason", draft."reject_note", draft."rejected_at",
     article."publisher", run."id"
   FROM "scheduled_posts" post, "content_drafts" draft, "articles" article, "job_runs" run
   LIMIT 0`;

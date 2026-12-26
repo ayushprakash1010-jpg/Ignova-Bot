@@ -3,6 +3,7 @@ import {
   HUNTER_SEARCHES,
   STORY_WINDOW_DAYS,
   googleNewsSearchUrl,
+  parsePublishedAt,
   storyWindowDays,
 } from './news-search';
 
@@ -37,4 +38,19 @@ describe('hunter searches', () => {
     const words = `when:60d ${HUNTER_SEARCHES[topic]}`.split(/\s+/);
     expect(words.length).toBeLessThanOrEqual(30);
   });
+});
+
+describe('parsePublishedAt', () => {
+  const now = new Date('2026-12-05T10:00:00Z');
+
+  it('uses the feed date', () => {
+    expect(
+      parsePublishedAt('Thu, 03 Dec 2026 08:30:00 GMT', now).toISOString(),
+    ).toBe('2026-12-03T08:30:00.000Z');
+  });
+
+  it.each([undefined, 'not a date', 'Mon, 01 Mar 2027 00:00:00 GMT'])(
+    'falls back to now for %s',
+    (value) => expect(parsePublishedAt(value, now)).toBe(now),
+  );
 });

@@ -11,7 +11,7 @@ const CHECK_TIMEOUT_MS = 5000;
 const RUN_LOOKBACK_DAYS = 7;
 const CRAWL_LOOKBACK_DAYS = 8;
 /** Jobs that must run every day. A gap longer than this means a run was missed. */
-const DAILY_JOBS: JobName[] = ['hunter', 'playbooks'];
+const DAILY_JOBS: JobName[] = ['hunter', 'playbooks', 'summary'];
 const DAILY_JOB_MAX_GAP_MS = 26 * 60 * 60 * 1000;
 const FAILED_JOBS_TO_READ = 50;
 const MAX_REASON_LENGTH = 220;
@@ -23,6 +23,7 @@ const JOB_LABELS: Record<JobName, string> = {
   crawl: 'The feed crawl',
   clusters: 'Story clustering',
   trends: 'Trend detection',
+  summary: 'The daily summary',
 };
 
 const QUEUE_LABELS: Record<string, string> = {

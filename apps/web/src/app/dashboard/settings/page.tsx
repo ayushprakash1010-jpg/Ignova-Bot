@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { Sliders } from "lucide-react";
+import { LoadError } from "@/components/load-error";
 
 const codeClass = "text-xs bg-muted px-1 py-0.5 rounded";
 
@@ -57,6 +58,9 @@ export default function SettingsPage() {
   const [isLinkedInConnected, setIsLinkedInConnected] = useState(false);
   const [isBufferConfigured, setIsBufferConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Goes up with each "Try again", which loads everything once more.
+  const [attempt, setAttempt] = useState(0);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -73,10 +77,13 @@ export default function SettingsPage() {
     const fetchStatus = async () => {
       try {
         const res = await apiClient.get("/auth/me");
+        setLoadError(null);
         setIsLinkedInConnected(res.data.hasLinkedInConnection === true);
         setIsBufferConfigured(res.data.isBufferConfigured === true);
 
-        try {
+        // Only admins and editors may read these.
+        const role = session?.user.role;
+        if (role === "ADMIN" || role === "EDITOR") {
           const tRes = await apiClient.get("/admin/feature-flags/thresholds");
           const t = (tRes?.data || tRes) as {
             analysisThreshold?: number;
@@ -96,17 +103,15 @@ export default function SettingsPage() {
           if (t?.maxDailyPillarDrafts !== undefined) {
             setMaxDailyPillarDrafts(t.maxDailyPillarDrafts.toString());
           }
-        } catch {
-          // Non-admin or route not available
         }
       } catch (e) {
-        console.error("Failed to check status", e);
+        setLoadError(getApiErrorMessage(e, "Couldn't load your settings."));
       } finally {
         setLoading(false);
       }
     };
     fetchStatus();
-  }, [session]);
+  }, [session, attempt]);
 
   const handleDisconnect = async () => {
     try {
@@ -114,8 +119,7 @@ export default function SettingsPage() {
       setIsLinkedInConnected(false);
       toast.success("LinkedIn disconnected successfully.");
     } catch (e) {
-      console.error("Failed to disconnect", e);
-      toast.error("Failed to disconnect LinkedIn.");
+      toast.error(getApiErrorMessage(e, "Failed to disconnect LinkedIn."));
     }
   };
 
@@ -156,8 +160,7 @@ export default function SettingsPage() {
       });
       toast.success("Quality thresholds updated successfully!");
     } catch (e) {
-      console.error("Failed to update thresholds", e);
-      toast.error("Failed to update thresholds.");
+      toast.error(getApiErrorMessage(e, "Failed to update thresholds."));
     } finally {
       setThresholdLoading(false);
     }
@@ -191,8 +194,23 @@ export default function SettingsPage() {
     }
   };
 
+  if (loadError) {
+    return (
+      <div className="p-4 pt-6 md:p-8 max-w-4xl mx-auto">
+        <LoadError
+          message={loadError}
+          onRetry={() => {
+            setLoading(true);
+            setLoadError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex-1 space-y-4 p-8 pt-6 max-w-4xl mx-auto">
+    <div className="flex-1 space-y-4 p-4 pt-6 md:p-8 md:pt-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between space-y-2">
         <h2 className="text-3xl font-bold tracking-tight">
           Integrations & Settings
@@ -204,7 +222,7 @@ export default function SettingsPage() {
         <Card className="border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-950/10">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+              <Sliders className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
               Content Quality Thresholds
             </CardTitle>
             <CardDescription>
@@ -215,7 +233,10 @@ export default function SettingsPage() {
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex justify-between items-center text-sm">
-                <label className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
+                <label
+                  htmlFor="feed-threshold"
+                  className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5"
+                >
                   Standard Feed Threshold
                   <span className="text-xs text-emerald-700 dark:text-emerald-400 font-bold">
                     ({analysisThreshold}/10)
@@ -227,6 +248,7 @@ export default function SettingsPage() {
                 Industry, Mint, LEI) to trigger draft generation.
               </p>
               <input
+                id="feed-threshold"
                 type="number"
                 step="0.1"
                 min="1"
@@ -239,7 +261,10 @@ export default function SettingsPage() {
 
             <div className="space-y-1.5 pt-2 border-t border-emerald-200 dark:border-zinc-800">
               <div className="flex justify-between items-center text-sm">
-                <label className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
+                <label
+                  htmlFor="hunter-threshold"
+                  className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5"
+                >
                   AI Hunter Threshold
                   <span className="text-xs text-blue-700 dark:text-blue-400 font-bold">
                     ({hunterThreshold}/10)
@@ -251,6 +276,7 @@ export default function SettingsPage() {
                 trigger draft generation.
               </p>
               <input
+                id="hunter-threshold"
                 type="number"
                 step="0.1"
                 min="1"
@@ -263,10 +289,14 @@ export default function SettingsPage() {
 
             <div className="grid grid-cols-2 gap-3 pt-2 border-t border-emerald-200 dark:border-zinc-800">
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-900 dark:text-white block">
+                <label
+                  htmlFor="daily-cap"
+                  className="text-xs font-medium text-slate-900 dark:text-white block"
+                >
                   Daily News Draft Cap
                 </label>
                 <input
+                  id="daily-cap"
                   type="number"
                   min="1"
                   max="50"
@@ -276,10 +306,14 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-900 dark:text-white block">
+                <label
+                  htmlFor="pillar-cap"
+                  className="text-xs font-medium text-slate-900 dark:text-white block"
+                >
                   Max per Pillar / Day
                 </label>
                 <input
+                  id="pillar-cap"
                   type="number"
                   min="1"
                   max="20"
@@ -296,7 +330,7 @@ export default function SettingsPage() {
             </div>
 
             <Button
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium mt-2"
+              className="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-medium mt-2"
               onClick={handleSaveThresholds}
               disabled={thresholdLoading}
             >

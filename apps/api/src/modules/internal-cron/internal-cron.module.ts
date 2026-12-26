@@ -6,6 +6,7 @@ import { SourcesModule } from '../sources/sources.module';
 import { ContentModule } from '../content/content.module';
 import { StoryClusteringModule } from '../story-clustering/story-clustering.module';
 import { TrendDetectionModule } from '../trend-detection/trend-detection.module';
+import { DailySummaryModule } from '../daily-summary/daily-summary.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { TrendDetectionModule } from '../trend-detection/trend-detection.module'
     ContentModule,
     StoryClusteringModule,
     TrendDetectionModule,
+    DailySummaryModule,
   ],
   controllers: [InternalCronController],
   providers: [JobCatchUpService],

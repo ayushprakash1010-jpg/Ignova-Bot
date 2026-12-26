@@ -1,3 +1,5 @@
+import type { SsrfGuardService } from '../../../../common/security/ssrf-guard.service';
+
 const FETCH_TIMEOUT_MS = 15000;
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -6,10 +8,14 @@ const USER_AGENT =
  * Downloads a page or feed as text. Throws with a message an editor can act on,
  * because the crawl worker shows it on the source's card.
  */
-export async function fetchText(url: string, accept: string): Promise<string> {
+export async function fetchText(
+  guard: SsrfGuardService,
+  url: string,
+  accept: string,
+): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await guard.fetch(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: accept },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });

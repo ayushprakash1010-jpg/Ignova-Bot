@@ -19,6 +19,7 @@ import { resolveTopicKey } from '../domain/topics';
 import { DraftQualityService } from './draft-quality.service';
 import { StyleExamplesService } from './style-examples.service';
 import { PostVarietyService } from './post-variety.service';
+import { RejectLessonsService } from './reject-lessons.service';
 
 /** What a post is written from. Every field is optional; give what the source has. */
 export interface WriterMaterial {
@@ -171,6 +172,7 @@ export class DraftWriterService {
     private readonly qualityService: DraftQualityService,
     private readonly styleExamples: StyleExamplesService,
     private readonly variety: PostVarietyService,
+    private readonly rejectLessons: RejectLessonsService,
   ) {}
 
   async write(request: WriteDraftsRequest): Promise<WrittenDrafts> {
@@ -180,16 +182,23 @@ export class DraftWriterService {
     // IgnovaTopicKey values are the ArticleTopic enum values.
     const topic = topicKey as ArticleTopic;
 
-    const [brandVoice, feedback, styleExamples, rotated, avoidOpenings] =
-      await Promise.all([
-        this.brandVoiceService.getDefault(),
-        this.feedbackService.getFeedbackContext('LINKEDIN', 3),
-        this.styleExamples.getExamples(topicKey, 2),
-        request.formats?.length
-          ? undefined
-          : this.variety.chooseFormats(topic, request.sourceKind),
-        request.avoidOpenings ?? this.variety.recentOpenings(),
-      ]);
+    const [
+      brandVoice,
+      corrections,
+      rejections,
+      styleExamples,
+      rotated,
+      avoidOpenings,
+    ] = await Promise.all([
+      this.brandVoiceService.getDefault(),
+      this.feedbackService.getFeedbackContext('LINKEDIN', 3),
+      this.rejectLessons.forTopic(topic),
+      this.styleExamples.getExamples(topicKey, 2),
+      request.formats?.length
+        ? undefined
+        : this.variety.chooseFormats(topic, request.sourceKind),
+      request.avoidOpenings ?? this.variety.recentOpenings(),
+    ]);
     const formats = this.resolveFormats(
       request.formats?.length ? request.formats : rotated,
     );
@@ -199,7 +208,7 @@ export class DraftWriterService {
       sourceKind: request.sourceKind,
       formats,
       brandVoice: this.brandVoiceService.buildPromptSection(brandVoice),
-      feedback,
+      feedback: [corrections, rejections].filter(Boolean).join('\n\n'),
       styleExamples,
       avoidOpenings,
     });

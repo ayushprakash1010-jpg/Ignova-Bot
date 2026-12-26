@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { toast } from "sonner";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { articleStatusLabel, topicLabel } from "@/lib/labels";
+import { LoadError } from "@/components/load-error";
 import {
   ArrowLeft,
   ExternalLink,
@@ -12,7 +17,6 @@ import {
   Building,
   MapPin,
   Cpu,
-  RefreshCcw,
   HelpCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,33 +36,46 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
+function ArticleText({ text }: { text: string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Article text</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="text-slate-600 dark:text-zinc-400 text-sm whitespace-pre-wrap break-words">
+          {text}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function ArticleDetailPage() {
   const params = useParams();
   const router = useRouter();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [article, setArticle] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    data: article,
+    isLoading,
+    error,
+    refetch,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } = useApiGet<any>(`/articles/${params.id}`);
+  const [isQueueing, setIsQueueing] = useState(false);
 
-  const fetchArticle = async () => {
+  const handleAnalyze = async () => {
+    setIsQueueing(true);
     try {
-      setLoading(true);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res: any = await apiClient.get(`/articles/${params.id}`);
-      setArticle(res?.data || res);
-    } catch (error) {
-      console.error("Failed to fetch article", error);
+      await apiClient.post(`/articles/${params.id}/analyze`);
+      toast.success("In the queue for analysis. Look again in a few minutes.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't queue the analysis."));
     } finally {
-      setLoading(false);
+      setIsQueueing(false);
     }
   };
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchArticle();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.id]);
-
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="p-6 space-y-6">
         <Skeleton className="h-8 w-1/3" />
@@ -74,8 +91,11 @@ export default function ArticleDetailPage() {
 
   if (!article) {
     return (
-      <div className="p-6 text-slate-900 dark:text-white">
-        Article not found.
+      <div className="p-6">
+        <LoadError
+          message={getApiErrorMessage(error, "Couldn't load the article.")}
+          onRetry={refetch}
+        />
       </div>
     );
   }
@@ -83,18 +103,21 @@ export default function ArticleDetailPage() {
   const analysis = article.analysis;
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
+    <div className="p-4 space-y-6 max-w-5xl md:p-6">
       <Button variant="ghost" onClick={() => router.back()} className="mb-4">
         <ArrowLeft className="mr-2 h-4 w-4" /> Back to Inbox
       </Button>
 
       <div className="flex flex-col gap-4 border-b border-slate-200 dark:border-zinc-800 pb-6">
-        <div className="flex items-start justify-between">
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+        <div className="flex flex-col-reverse items-start justify-between gap-3 md:flex-row md:gap-4">
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
             {article.title}
           </h1>
-          <Badge variant="outline" className="ml-4 whitespace-nowrap text-sm">
-            {article.status}
+          <Badge
+            variant="outline"
+            className="shrink-0 whitespace-nowrap text-sm"
+          >
+            {articleStatusLabel(article.status)}
           </Badge>
         </div>
 
@@ -106,15 +129,15 @@ export default function ArticleDetailPage() {
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger>
-                    <span className="text-xs text-slate-500 dark:text-zinc-500 ml-1 inline-flex items-center gap-0.5 cursor-help">
+                    <span className="text-xs text-slate-600 dark:text-slate-400 ml-1 inline-flex items-center gap-0.5 cursor-help">
                       (Score: {article.source.compositeScore})
-                      <HelpCircle className="h-3 w-3 text-slate-500 dark:text-zinc-500" />
+                      <HelpCircle className="h-3 w-3 text-slate-600 dark:text-slate-400" />
                     </span>
                   </TooltipTrigger>
                   <TooltipContent>
                     <p className="font-semibold mb-1">Source Composite Score</p>
                     <p>
-                      A 0-1 reliability rating combining trust score (editorial
+                      A 0-10 reliability rating combining trust score (editorial
                       credibility), authority score (domain reputation), and
                       freshness score (recency of crawls). Higher = more
                       reliable source.
@@ -126,7 +149,7 @@ export default function ArticleDetailPage() {
           )}
           {article.publishedAt && (
             <span className="flex items-center gap-1">
-              <Calendar className="h-4 w-4 text-zinc-500" />
+              <Calendar className="h-4 w-4 text-slate-600 dark:text-slate-400" />
               {new Date(article.publishedAt).toLocaleDateString()}
             </span>
           )}
@@ -134,26 +157,38 @@ export default function ArticleDetailPage() {
             href={article.externalUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1 text-primary hover:underline"
+            className="flex items-center gap-1 py-1 text-primary hover:underline"
           >
             <ExternalLink className="h-4 w-4" /> View Original
           </a>
         </div>
       </div>
 
-      {!analysis && article.status !== "ANALYZED" && (
-        <Card className="bg-slate-50 border-slate-200 dark:bg-zinc-900/50 dark:border-zinc-800 border-dashed">
-          <CardHeader>
-            <CardTitle className="text-slate-600 dark:text-zinc-400 flex items-center gap-2">
-              <RefreshCcw className="h-4 w-4 animate-spin" />
-              Analysis Pending...
-            </CardTitle>
-            <CardDescription>
-              The AI analyzer is currently processing this article. Please check
-              back in a few seconds.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+      {!analysis && (
+        <>
+          <Card className="bg-slate-50 border-slate-200 dark:bg-zinc-900/50 dark:border-zinc-800 border-dashed">
+            <CardHeader>
+              <CardTitle>
+                {article.status === "SKIPPED" ? "Skipped" : "Not analyzed yet"}
+              </CardTitle>
+              <CardDescription>
+                {!article.rawText
+                  ? "No text could be read from this article, so it can't be analyzed."
+                  : article.status === "SKIPPED"
+                    ? "This article was set aside before the AI read it."
+                    : "New articles wait their turn. If this one has waited for hours, start it here."}
+              </CardDescription>
+            </CardHeader>
+            {article.rawText && (
+              <CardContent>
+                <Button onClick={handleAnalyze} disabled={isQueueing}>
+                  Analyze now
+                </Button>
+              </CardContent>
+            )}
+          </Card>
+          {article.rawText && <ArticleText text={article.rawText} />}
+        </>
       )}
 
       {analysis && (
@@ -170,16 +205,7 @@ export default function ArticleDetailPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Raw Content</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-slate-600 dark:text-zinc-400 text-sm whitespace-pre-wrap">
-                  {article.rawText || "No content available."}
-                </p>
-              </CardContent>
-            </Card>
+            <ArticleText text={article.rawText || "No content available."} />
           </div>
 
           <div className="space-y-6">
@@ -189,7 +215,7 @@ export default function ArticleDetailPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-zinc-500 mb-1 flex items-center gap-1">
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
                     Business Impact
                     <TooltipProvider>
                       <Tooltip>
@@ -204,8 +230,8 @@ export default function ArticleDetailPage() {
                             AI-assessed relevance score based on: named
                             companies/plants, operational figures (capex, OEE,
                             defect reduction, headcount), and relevance to
-                            Indian manufacturing &amp; leadership. Articles
-                            scoring &ge;7.5 auto-generate LinkedIn posts.
+                            Indian manufacturing &amp; leadership. Articles at
+                            or above the limit in Settings get a draft.
                           </p>
                         </TooltipContent>
                       </Tooltip>
@@ -220,19 +246,19 @@ export default function ArticleDetailPage() {
                 </div>
 
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-zinc-500 mb-1">
-                    Event Category
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mb-1">
+                    Topic
                   </div>
                   <Badge
                     variant="secondary"
                     className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20"
                   >
-                    {analysis.eventCategory}
+                    {topicLabel(analysis.eventCategory)}
                   </Badge>
                 </div>
 
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-zinc-500 mb-1">
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mb-1">
                     Sentiment
                   </div>
                   <Badge
@@ -257,7 +283,7 @@ export default function ArticleDetailPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-500 mb-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 mb-2">
                     <Building className="h-3 w-3" /> Companies
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -268,7 +294,7 @@ export default function ArticleDetailPage() {
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-slate-500 dark:text-zinc-600 text-sm">
+                      <span className="text-slate-600 dark:text-slate-400 text-sm">
                         None
                       </span>
                     )}
@@ -276,7 +302,7 @@ export default function ArticleDetailPage() {
                 </div>
 
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-500 mb-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 mb-2">
                     <MapPin className="h-3 w-3" /> Locations
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -287,7 +313,7 @@ export default function ArticleDetailPage() {
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-slate-500 dark:text-zinc-600 text-sm">
+                      <span className="text-slate-600 dark:text-slate-400 text-sm">
                         None
                       </span>
                     )}
@@ -295,7 +321,7 @@ export default function ArticleDetailPage() {
                 </div>
 
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-500 mb-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 mb-2">
                     <Cpu className="h-3 w-3" /> Technologies
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -306,7 +332,7 @@ export default function ArticleDetailPage() {
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-slate-500 dark:text-zinc-600 text-sm">
+                      <span className="text-slate-600 dark:text-slate-400 text-sm">
                         None
                       </span>
                     )}

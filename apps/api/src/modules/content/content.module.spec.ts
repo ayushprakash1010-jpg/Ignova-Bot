@@ -17,6 +17,8 @@ import { BrandVoiceService } from '../brand-intelligence/application/brand-voice
 import { FeedbackService } from '../feedback/application/feedback.service';
 import { JobRunService } from '../job-runs/application/job-run.service';
 import { ArticleExtractorService } from '../sources/application/article-extractor.service';
+import { GoogleNewsService } from '../sources/application/google-news.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 /**
  * Services this module gets from other modules (global modules, SourcesModule
@@ -33,6 +35,8 @@ const EXTERNAL_DEPENDENCIES: unknown[] = [
   FeedbackService,
   JobRunService,
   ArticleExtractorService,
+  GoogleNewsService,
+  AnalyticsService,
   EventEmitter2,
   ConfigService,
   AuthModuleOptions,

@@ -35,6 +35,10 @@ export class FeedbackRepository {
     return this.prisma.feedbackExample.findUnique({ where: { id } });
   }
 
+  async delete(id: string) {
+    return this.prisma.feedbackExample.delete({ where: { id } });
+  }
+
   async updateApplied(id: string, applied: boolean) {
     return this.prisma.feedbackExample.update({
       where: { id },

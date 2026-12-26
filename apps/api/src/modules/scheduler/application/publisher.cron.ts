@@ -8,6 +8,7 @@ import { webBaseUrl } from '../../../common/utils/cover-url';
 import { usesExternalCron } from '../../../common/utils/runtime-mode';
 import { ConfigService } from '@nestjs/config';
 import { postImageUrl } from '../../content/domain/cover';
+import { SsrfGuardService } from '../../../common/security/ssrf-guard.service';
 import { JobRunService } from '../../job-runs/application/job-run.service';
 import {
   BufferPublisherService,
@@ -64,6 +65,7 @@ export class PublisherCron {
     private readonly configService: ConfigService,
     private readonly bufferPublisher: BufferPublisherService,
     private readonly jobRuns: JobRunService,
+    private readonly ssrfGuard: SsrfGuardService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -346,7 +348,7 @@ export class PublisherCron {
         const base64Part = mediaUrl.split(',')[1];
         binaryBuffer = Buffer.from(base64Part, 'base64');
       } else {
-        const fileRes = await fetch(mediaUrl);
+        const fileRes = await this.ssrfGuard.fetch(mediaUrl);
         if (!fileRes.ok) return null;
         binaryBuffer = Buffer.from(await fileRes.arrayBuffer());
       }

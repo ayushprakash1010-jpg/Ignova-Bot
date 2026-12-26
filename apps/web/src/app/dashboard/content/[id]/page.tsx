@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useState, useRef, use } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Label } from "@/components/ui/label";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { formatWhen, toLocalInputValue } from "@/lib/datetime";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { formatWhen } from "@/lib/datetime";
+import { queueQuery, readQueueFilters } from "@/lib/queue-filters";
 import { isCover, shuffleCover } from "@/lib/images/cover";
 import { UPLOAD_EXTENSIONS, uploadProblem } from "@/lib/images/upload-rules";
 import {
@@ -20,6 +21,9 @@ import {
 } from "@/lib/scheduled-post";
 import { ConfirmPostOutcome } from "@/components/confirm-post-outcome";
 import { LinkedInPostPreview } from "@/components/linkedin-post-preview";
+import { ApproveDialog, DraftToApprove } from "@/components/approve-dialog";
+import { LoadError } from "@/components/load-error";
+import { RejectDialog } from "@/components/reject-dialog";
 import { PostQualityPanel } from "@/components/post-quality-panel";
 import {
   IGNOVA_BRAND,
@@ -28,6 +32,8 @@ import {
   POST_LENGTH,
   PostQuality,
   readPostQuality,
+  REJECT_REASONS,
+  RejectReason,
   reviewScore,
 } from "@ignova/shared-types";
 import { toast } from "sonner";
@@ -39,10 +45,9 @@ import {
   Cpu,
   Tag,
   ArrowLeft,
+  ArrowRight,
   ExternalLink,
-  Sparkles,
   Clock,
-  User,
   FileText,
   Zap,
   CheckCircle2,
@@ -122,6 +127,8 @@ interface Draft {
   canMakeInfographic: boolean;
   carouselPdfUrl?: string;
   scheduledPost?: ScheduledPostSummary | null;
+  rejectReason?: RejectReason | null;
+  rejectNote?: string | null;
 }
 
 const ARCHETYPE_CONFIG: Record<
@@ -136,28 +143,28 @@ const ARCHETYPE_CONFIG: Record<
   "Executive Brief": {
     label: "Executive Brief",
     icon: "⚡",
-    activeColor: "bg-orange-600 text-white shadow-sm",
+    activeColor: "bg-orange-700 text-white shadow-sm",
   },
   "Framework & Playbook": {
     label: "Framework & Playbook",
     icon: "📘",
-    activeColor: "bg-emerald-600 text-white shadow-sm",
+    activeColor: "bg-emerald-700 text-white shadow-sm",
   },
   "Shopfloor Contrarian": {
     label: "Shopfloor Contrarian",
     icon: "💡",
-    activeColor: "bg-sky-600 text-white shadow-sm",
+    activeColor: "bg-sky-700 text-white shadow-sm",
   },
   // Rotated formats (API: prompts/templates/writer/post-formats.ts).
   "Myth vs Reality": {
     label: "Myth vs Reality",
     icon: "⚖️",
-    activeColor: "bg-rose-600 text-white shadow-sm",
+    activeColor: "bg-rose-700 text-white shadow-sm",
   },
   "Mini Case Study": {
     label: "Mini Case Study",
     icon: "🏭",
-    activeColor: "bg-amber-600 text-white shadow-sm",
+    activeColor: "bg-amber-700 text-white shadow-sm",
   },
   "Self-Check Checklist": {
     label: "Self-Check Checklist",
@@ -182,7 +189,9 @@ function EntityChips({ entities }: { entities: Entities }) {
 
   if (!allKeys.length)
     return (
-      <p className="text-sm text-slate-500 italic">No entities extracted.</p>
+      <p className="text-sm text-slate-600 dark:text-slate-400 italic">
+        No entities extracted.
+      </p>
     );
 
   return (
@@ -202,8 +211,8 @@ function EntityChips({ entities }: { entities: Entities }) {
         return (
           <div key={key}>
             <div className="flex items-center gap-1.5 mb-2">
-              <Icon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              <Icon className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                 {key}
               </span>
             </div>
@@ -246,24 +255,13 @@ function CopyButton({ text }: { text: string }) {
       className="h-8 gap-1.5 text-xs"
     >
       {copied ? (
-        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+        <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
       ) : (
         <Copy className="w-3.5 h-3.5" />
       )}
       {copied ? "Copied" : "Copy Content"}
     </Button>
   );
-}
-
-/** Next weekday at 09:30 local time: used when no suggested slot is available. */
-function defaultSlot(now: Date): Date {
-  const slot = new Date(now);
-  slot.setDate(slot.getDate() + 1);
-  slot.setHours(9, 30, 0, 0);
-  while (slot.getDay() === 0 || slot.getDay() === 6) {
-    slot.setDate(slot.getDate() + 1);
-  }
-  return slot;
 }
 
 // Unsaved editor text is kept in this browser so a reload, a crash or a
@@ -363,7 +361,7 @@ function ImageTaskButton({
       {running === task ? (
         <Loader2 className="w-3.5 h-3.5 animate-spin" />
       ) : (
-        <Icon className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+        <Icon className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
       )}
       {children}
     </Button>
@@ -496,7 +494,7 @@ function ScheduledPostBanner({
             size="sm"
             onClick={onRetry}
             disabled={isRetrying || retryDisabled}
-            className="h-8 gap-1.5 bg-rose-600 hover:bg-rose-500 text-white"
+            className="h-8 gap-1.5 bg-rose-700 hover:bg-rose-800 text-white"
           >
             {isRetrying ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -528,8 +526,29 @@ export default function DraftReviewPage({
   const unwrappedParams = use(params);
   const { id } = unwrappedParams;
 
+  // Where the editor came from, and which draft follows there.
+  const searchParams = useSearchParams();
+  const fromToday = searchParams.get("from") === "today";
+  const filters = readQueueFilters(searchParams);
+  const backHref = fromToday
+    ? "/dashboard/today"
+    : `/dashboard/content${queueQuery(filters)}`;
+  const { data: next } = useApiGet<{ id: string | null }>(
+    `/content/drafts/${id}/next?status=${filters.status}${
+      filters.topic ? `&topicKey=${filters.topic}` : ""
+    }`,
+    { enabled: !fromToday },
+  );
+  const nextHref =
+    next?.id && `/dashboard/content/${next.id}${queueQuery(filters)}`;
+  /** After a decision: the next draft, or back when there is none. */
+  const goOn = () => router.push(nextHref || backHref);
+
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  // Goes up with each "Try again", which loads the draft once more.
+  const [attempt, setAttempt] = useState(0);
   const [editedText, setEditedText] = useState("");
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   const [baselineText, setBaselineText] = useState("");
@@ -537,23 +556,10 @@ export default function DraftReviewPage({
   // The text that `quality` is about.
   const [checkedText, setCheckedText] = useState("");
   const [isReviewing, setIsReviewing] = useState(false);
-  const [scheduleState, setScheduleState] = useState<
-    "idle" | "approving" | "recommending" | "ready"
-  >("idle");
-  const [recommendation, setRecommendation] = useState<{
-    slot: string;
-    rationale: string;
-  } | null>(null);
-  const [publishingChannel, setPublishingChannel] = useState<
-    "personal" | "buffer"
-  >("buffer");
-  const [isBufferConfigured, setIsBufferConfigured] = useState(false);
-  const [hasLinkedInConnection, setHasLinkedInConnection] = useState(false);
-  // Schedule step: datetime-local value, its lower bound, and validation.
-  const [scheduleInput, setScheduleInput] = useState("");
-  const [scheduleMin, setScheduleMin] = useState("");
-  const [scheduleError, setScheduleError] = useState<string | null>(null);
-  const [isScheduling, setIsScheduling] = useState(false);
+  // True while edits are saved, before the approve dialog opens.
+  const [isPreparing, setIsPreparing] = useState(false);
+  const [approving, setApproving] = useState<DraftToApprove | null>(null);
+  const [isRejecting, setIsRejecting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   // True after "Retry now", until the post's new status is fetched.
@@ -605,27 +611,13 @@ export default function DraftReviewPage({
         setDraft(data);
         if (data.imageUrl !== data.coverUrl) setCustomImageUrl(data.imageUrl);
       } catch (err) {
-        console.error(err);
+        setLoadError(getApiErrorMessage(err, "Couldn't load this draft."));
       } finally {
         setLoading(false);
       }
     }
-    async function fetchSettings() {
-      try {
-        const res = await apiClient.get("/auth/me");
-        const bufferReady = res.data.isBufferConfigured === true;
-        const linkedInReady = res.data.hasLinkedInConnection === true;
-        setIsBufferConfigured(bufferReady);
-        setHasLinkedInConnection(linkedInReady);
-        // Prefer the Company Page (Make.com); fall back to a connected profile.
-        setPublishingChannel(
-          bufferReady || !linkedInReady ? "buffer" : "personal",
-        );
-      } catch {}
-    }
     fetchDraft();
-    fetchSettings();
-  }, [id]);
+  }, [id, attempt]);
 
   const scheduledPost = draft?.scheduledPost ?? null;
   const carouselPdfUrl = draft?.carouselPdfUrl;
@@ -1003,12 +995,12 @@ DESIGN REQUIREMENTS:
     setRestorable(null);
   };
 
+  /** Saves what is in the editor, then asks when it goes out. */
   const handleApprove = async () => {
     if (!draft || isLocked) return;
+    setIsPreparing(true);
     try {
-      setScheduleState("approving");
-      // What is in the editor becomes the selected version, the one that
-      // publishes.
+      // The selected version is the one that publishes.
       let checked = quality;
       if (isDirty) {
         checked = await saveEdits();
@@ -1017,83 +1009,29 @@ DESIGN REQUIREMENTS:
           versionId: selectedVersionId,
         });
       }
-
-      const fixes = (checked?.issues ?? [])
-        .filter((issue) => issue.level === "fix")
-        .map((issue) => `• ${issue.message}`);
-      if (
-        fixes.length > 0 &&
-        !confirm(
-          `This post still has something to fix:\n\n${fixes.join("\n")}\n\nApprove it anyway?`,
-        )
-      ) {
-        setScheduleState("idle");
-        return;
-      }
-
-      if (draft.status !== "APPROVED") {
-        await apiClient.put(`/content/drafts/${id}/status`, {
-          status: "APPROVED",
-        });
-        setDraft((prev) => (prev ? { ...prev, status: "APPROVED" } : prev));
-      }
-
-      setScheduleState("recommending");
-      setScheduleError(null);
-      const now = new Date();
-      setScheduleMin(toLocalInputValue(now));
-      try {
-        const recRes = await apiClient.get(`/schedule/recommendation/${id}`);
-        const rec = (recRes.data || recRes) as {
-          slot: string;
-          rationale: string;
-        };
-        const slot = new Date(rec.slot);
-        if (Number.isNaN(slot.getTime()) || slot.getTime() <= now.getTime()) {
-          throw new Error("No usable suggested slot");
-        }
-        setRecommendation(rec);
-        setScheduleInput(toLocalInputValue(slot));
-      } catch {
-        setRecommendation(null);
-        setScheduleInput(toLocalInputValue(defaultSlot(now)));
-        toast.info("Approved. Couldn't load a suggested time, so pick one.");
-      }
-      setScheduleState("ready");
+      setApproving({
+        id,
+        isApproved: draft.status === "APPROVED",
+        fixes: (checked?.issues ?? [])
+          .filter((issue) => issue.level === "fix")
+          .map((issue) => issue.message),
+        hasCarousel: !!carouselPdfUrl,
+      });
     } catch (err) {
-      console.error(err);
-      setScheduleState("idle");
-      toast.error(getApiErrorMessage(err, "Failed to approve draft."));
+      toast.error(getApiErrorMessage(err, "Couldn't save your edits."));
+    } finally {
+      setIsPreparing(false);
     }
   };
 
-  const handleConfirmSchedule = async () => {
-    const when = new Date(scheduleInput);
-    if (!scheduleInput || Number.isNaN(when.getTime())) {
-      setScheduleError("Pick a date and time.");
-      return;
-    }
-    if (when.getTime() <= Date.now()) {
-      setScheduleError("Pick a time in the future.");
-      return;
-    }
-    setScheduleError(null);
-    setIsScheduling(true);
-    try {
-      // The queued post publishes the selected version, so save edits made
-      // after approving first.
-      if (isDirty) await saveEdits();
-      await apiClient.post(`/schedule`, {
-        draftId: id,
-        scheduledFor: when.toISOString(),
-        publishingChannel,
-      });
-      toast.success(`Scheduled for ${formatWhen(when)}.`);
-      router.push("/dashboard/calendar");
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to schedule post."));
-    } finally {
-      setIsScheduling(false);
+  const handleApproved = (_id: string, scheduledFor: Date | null) => {
+    setApproving(null);
+    if (scheduledFor) {
+      toast.success(`Scheduled for ${formatWhen(scheduledFor)}.`);
+      goOn();
+    } else {
+      toast.success("Approved. Schedule it here when you are ready.");
+      setDraft((prev) => (prev ? { ...prev, status: "APPROVED" } : prev));
     }
   };
 
@@ -1147,18 +1085,11 @@ DESIGN REQUIREMENTS:
     }
   };
 
-  const handleReject = async () => {
-    if (isLocked) return;
-    try {
-      await apiClient.put(`/content/drafts/${id}/status`, {
-        status: "REJECTED",
-      });
-      clearLocalEdit(id);
-      toast.info("Draft rejected");
-      router.push("/dashboard/content");
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to reject draft."));
-    }
+  const handleRejected = () => {
+    setIsRejecting(false);
+    clearLocalEdit(id);
+    toast.success("Draft rejected.");
+    goOn();
   };
 
   if (loading) {
@@ -1172,15 +1103,19 @@ DESIGN REQUIREMENTS:
 
   if (!draft) {
     return (
-      <div className="p-12 text-center">
-        <p className="text-slate-600 dark:text-slate-400 text-lg">
-          Draft not found.
-        </p>
+      <div className="p-4 pt-6 md:p-12 text-center">
+        <LoadError
+          message={loadError || "Couldn't load this draft."}
+          onRetry={() => {
+            setLoading(true);
+            setAttempt((n) => n + 1);
+          }}
+        />
         <Link
-          href="/dashboard/content"
-          className="inline-flex items-center gap-2 mt-4 text-orange-600 dark:text-orange-400 hover:underline text-sm"
+          href={backHref}
+          className="inline-flex items-center gap-2 mt-4 text-orange-700 dark:text-orange-400 hover:underline text-sm"
         >
-          <ArrowLeft className="w-4 h-4" /> Return to Review Queue
+          <ArrowLeft className="w-4 h-4" /> Back
         </Link>
       </div>
     );
@@ -1197,9 +1132,6 @@ DESIGN REQUIREMENTS:
       : isQueued
         ? "This post is scheduled. Cancel it in the Calendar to change it."
         : undefined;
-  const isSuggestedTime =
-    !!recommendation &&
-    scheduleInput === toLocalInputValue(new Date(recommendation.slot));
 
   const entities =
     draft.article?.analysis?.entities ||
@@ -1218,15 +1150,17 @@ DESIGN REQUIREMENTS:
     <div className="flex flex-col min-h-full">
       {/* TOP STICKY BAR */}
       <div className="border-b border-slate-200 bg-white/95 dark:border-slate-800 dark:bg-[#061124]/90 backdrop-blur-md px-4 py-3 md:px-8 md:py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-full lg:basis-0">
           <Link
-            href="/dashboard/content"
-            className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors shrink-0"
+            href={backHref}
+            className="-my-2 inline-flex items-center gap-2 py-2 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Review Queue</span>
+            <span>{fromToday ? "Today" : "Review Queue"}</span>
           </Link>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span aria-hidden className="text-slate-300 dark:text-slate-700">
+            |
+          </span>
           <Badge className="bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30 shrink-0">
             {IGNOVA_TOPICS[resolvedTopicKey]?.shortLabel}
           </Badge>
@@ -1235,42 +1169,67 @@ DESIGN REQUIREMENTS:
           </span>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0" title={lockedReason}>
+        <div
+          className="flex items-center gap-2 shrink-0 sm:gap-3"
+          title={lockedReason}
+        >
           <Button
             variant="outline"
-            onClick={handleReject}
-            disabled={isLocked || scheduleState !== "idle"}
+            onClick={() => setIsRejecting(true)}
+            disabled={isLocked || isPreparing}
             className="border-rose-200 bg-white text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:border-red-500/30 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10 dark:hover:text-red-300"
           >
             Reject
           </Button>
           <Button
             onClick={handleApprove}
-            disabled={isLocked || isTooLong || scheduleState !== "idle"}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold gap-2"
+            disabled={isLocked || isTooLong || isPreparing}
+            className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold gap-2"
           >
-            {scheduleState === "approving" ? (
-              "Approving..."
-            ) : scheduleState === "recommending" ? (
-              <>
-                <Sparkles className="w-4 h-4 animate-spin" />
-                <span>Finding Best Slot...</span>
-              </>
+            {isPreparing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                <span>
-                  {draft.status === "APPROVED" ? (
-                    "Schedule Post"
-                  ) : (
-                    <>Approve &amp; Schedule</>
-                  )}
-                </span>
-              </>
+              <CheckCircle2 className="w-4 h-4" />
             )}
+            {draft.status === "APPROVED"
+              ? "Schedule Post"
+              : "Approve & Schedule"}
           </Button>
+          {nextHref && (
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link href={nextHref} aria-label="Next draft" />}
+            >
+              <span>
+                Next<span className="hidden sm:inline"> draft</span>
+              </span>{" "}
+              <ArrowRight className="w-4 h-4" />
+            </Button>
+          )}
         </div>
       </div>
+
+      <ApproveDialog
+        draft={approving}
+        onClose={() => setApproving(null)}
+        onApproved={handleApproved}
+      />
+      <RejectDialog
+        draftId={isRejecting ? id : null}
+        onClose={() => setIsRejecting(false)}
+        onRejected={handleRejected}
+      />
+
+      {draft.status === "REJECTED" && draft.rejectReason && (
+        <p
+          role="status"
+          className="mx-4 mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 md:mx-8 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-100"
+        >
+          Rejected: {REJECT_REASONS[draft.rejectReason]}
+          {draft.rejectNote && `. ${draft.rejectNote}`}
+        </p>
+      )}
 
       {scheduledPost && scheduledPost.status !== "CANCELED" && (
         <div className="px-4 pt-4 md:px-8">
@@ -1318,7 +1277,7 @@ DESIGN REQUIREMENTS:
                   href={draft.article.externalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-orange-600 dark:text-orange-400 hover:underline shrink-0"
+                  className="inline-flex items-center gap-1 py-1 font-semibold text-orange-700 dark:text-orange-400 hover:underline shrink-0"
                 >
                   Source <ExternalLink className="w-3 h-3" />
                 </a>
@@ -1331,7 +1290,7 @@ DESIGN REQUIREMENTS:
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base font-semibold flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                  <ImageIcon className="w-4 h-4 text-orange-700 dark:text-orange-400" />
                   Post image
                 </CardTitle>
                 {carouselPdfUrl && (
@@ -1388,7 +1347,7 @@ DESIGN REQUIREMENTS:
                   </ImageTaskButton>
                 </div>
                 {!draft.canMakeInfographic && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
                     No infographic for this one: its source has fewer than two
                     figures.
                   </p>
@@ -1400,7 +1359,7 @@ DESIGN REQUIREMENTS:
                   onClick={handleOpenChatGptWithPrompt}
                   className="w-full h-8 gap-1.5 text-xs"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+                  <ExternalLink className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
                   {copiedPrompt
                     ? "Copied & Opening ChatGPT..."
                     : "Open in ChatGPT (Ignova Prompt)"}
@@ -1458,7 +1417,7 @@ DESIGN REQUIREMENTS:
                       size="sm"
                       onClick={handlePasteUrl}
                       disabled={imageTask !== null || !urlInputValue.trim()}
-                      className="h-8 text-xs bg-orange-600 hover:bg-orange-500 text-white"
+                      className="h-8 text-xs bg-orange-700 hover:bg-orange-800 text-white"
                     >
                       Save
                     </Button>
@@ -1472,7 +1431,7 @@ DESIGN REQUIREMENTS:
           <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none">
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <FileText className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                <FileText className="w-4 h-4 text-orange-700 dark:text-orange-400" />
                 Context &amp; Operational Takeaways
               </CardTitle>
             </CardHeader>
@@ -1489,7 +1448,7 @@ DESIGN REQUIREMENTS:
           <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none">
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <Tag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <Tag className="w-4 h-4 text-sky-700 dark:text-sky-400" />
                 Extracted Entities &amp; Metrics
               </CardTitle>
             </CardHeader>
@@ -1501,192 +1460,6 @@ DESIGN REQUIREMENTS:
 
         {/* RIGHT: Quality Scorer, Rewrite Studio, Editor & LinkedIn Preview */}
         <div className="lg:w-1/2 p-4 md:p-8 space-y-6">
-          {scheduleState === "ready" && (
-            <Card className="bg-white border-2 border-orange-400 text-slate-900 shadow-lg dark:bg-[#0c1b33] dark:border-orange-500/60 dark:text-white">
-              <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-base font-bold">
-                      Schedule this post
-                    </CardTitle>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      Approved. Pick when and where it goes out.
-                    </p>
-                  </div>
-                  {isSuggestedTime && (
-                    <Badge className="bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30">
-                      Suggested time
-                    </Badge>
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className="pt-4 space-y-4">
-                <div className="bg-slate-50 border border-slate-200 dark:bg-slate-900/70 dark:border-slate-700 rounded-lg p-3.5 space-y-2">
-                  <Label
-                    htmlFor="schedule-time"
-                    className="text-xs font-semibold text-orange-700 dark:text-orange-400 uppercase tracking-wider flex items-center gap-1.5"
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    Publishing time (your local time)
-                  </Label>
-                  <input
-                    id="schedule-time"
-                    type="datetime-local"
-                    value={scheduleInput}
-                    min={scheduleMin || undefined}
-                    onChange={(e) => {
-                      setScheduleInput(e.target.value);
-                      setScheduleError(null);
-                    }}
-                    aria-invalid={!!scheduleError}
-                    aria-describedby="schedule-time-help"
-                    className="w-full h-9 px-3 text-sm rounded-md border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-orange-500"
-                  />
-                  <div
-                    id="schedule-time-help"
-                    className="text-xs text-slate-600 dark:text-slate-400"
-                  >
-                    {recommendation ? (
-                      <>
-                        Suggested: {formatWhen(recommendation.slot)}.{" "}
-                        {recommendation.rationale}
-                        {!isSuggestedTime && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setScheduleInput(
-                                toLocalInputValue(
-                                  new Date(recommendation.slot),
-                                ),
-                              );
-                              setScheduleError(null);
-                            }}
-                            className="ml-1 font-semibold text-orange-600 dark:text-orange-400 hover:underline"
-                          >
-                            Use suggested time
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      "No suggested time is available. Weekday mornings (IST) usually reach plant and operations leaders best."
-                    )}
-                  </div>
-                  {scheduleError && (
-                    <p
-                      role="alert"
-                      className="text-xs text-rose-600 dark:text-rose-300"
-                    >
-                      {scheduleError}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                    Publishing Destination
-                  </Label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        isBufferConfigured && setPublishingChannel("buffer")
-                      }
-                      disabled={!isBufferConfigured}
-                      aria-pressed={publishingChannel === "buffer"}
-                      className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-semibold transition-all ${
-                        publishingChannel === "buffer" && isBufferConfigured
-                          ? "bg-orange-600 text-white border-orange-600"
-                          : isBufferConfigured
-                            ? "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                            : "bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-900/40 dark:border-slate-800 dark:text-slate-500 cursor-not-allowed"
-                      }`}
-                    >
-                      <Building2 className="w-4 h-4" /> IGNOVA Company Page
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        hasLinkedInConnection &&
-                        setPublishingChannel("personal")
-                      }
-                      disabled={!hasLinkedInConnection}
-                      aria-pressed={publishingChannel === "personal"}
-                      className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-semibold transition-all ${
-                        publishingChannel === "personal" &&
-                        hasLinkedInConnection
-                          ? "bg-[#0a66c2] text-white border-[#0a66c2]"
-                          : hasLinkedInConnection
-                            ? "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                            : "bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-900/40 dark:border-slate-800 dark:text-slate-500 cursor-not-allowed"
-                      }`}
-                    >
-                      <User className="w-4 h-4" /> Personal Profile
-                    </button>
-                  </div>
-                  {!isBufferConfigured && !hasLinkedInConnection ? (
-                    <p className="text-xs text-rose-700 dark:text-rose-300 flex items-start gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      No publishing destination is set up. Add the Make.com
-                      webhook (COMPANY_PAGE_WEBHOOK_URL) or connect LinkedIn in{" "}
-                      <Link
-                        href="/dashboard/settings"
-                        className="underline hover:text-rose-800 dark:hover:text-rose-200"
-                      >
-                        Settings
-                      </Link>
-                      .
-                    </p>
-                  ) : (
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      {publishingChannel === "buffer"
-                        ? "Posts to the IGNOVA CONSULTING Company Page through your Make.com scenario."
-                        : "Posts to your connected personal LinkedIn profile."}
-                      {!hasLinkedInConnection &&
-                        " Personal profile is not connected."}
-                    </p>
-                  )}
-                  {carouselPdfUrl && publishingChannel === "buffer" && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      Make.com posts only an image to the Company Page, so this
-                      post goes out with its cover image, not the PDF carousel.
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <Button
-                    onClick={handleConfirmSchedule}
-                    disabled={
-                      isScheduling ||
-                      isTooLong ||
-                      (publishingChannel === "buffer"
-                        ? !isBufferConfigured
-                        : !hasLinkedInConnection)
-                    }
-                    className="flex-1 gap-2 bg-orange-600 hover:bg-orange-500 text-white font-semibold"
-                  >
-                    {isScheduling && (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    )}
-                    Confirm &amp; Queue Post
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => setScheduleState("idle")}
-                    disabled={isScheduling}
-                  >
-                    Not now
-                  </Button>
-                </div>
-                <p className="text-xs text-slate-500">
-                  &quot;Not now&quot; keeps the draft approved. Schedule it
-                  later from this page.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
           {/* Post Editor Card */}
           <Card className="bg-white border-slate-200 text-slate-900 shadow-xs dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:shadow-none overflow-hidden">
             <CardHeader className="pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -1704,7 +1477,7 @@ DESIGN REQUIREMENTS:
 
               {draft.versions && draft.versions.length > 0 && (
                 <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-200 dark:border-slate-800 flex-wrap">
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                     Archetypes:
                   </span>
                   <div className="flex gap-2 flex-wrap">
@@ -1720,7 +1493,7 @@ DESIGN REQUIREMENTS:
                           className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
                             isActive
                               ? config?.activeColor ||
-                                "bg-orange-600 text-white"
+                                "bg-orange-700 text-white"
                               : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:border-slate-700"
                           }`}
                         >
@@ -1733,7 +1506,7 @@ DESIGN REQUIREMENTS:
                                 : config.label}
                           </span>
                           {review && (
-                            <span className="opacity-80 text-[10px]">
+                            <span className="text-[10px]">
                               ({reviewScore(review)})
                             </span>
                           )}
@@ -1777,7 +1550,7 @@ DESIGN REQUIREMENTS:
                     onClick={() => handleRewrite(btn.id)}
                     className="h-7 text-[11px] gap-1"
                   >
-                    <Wand2 className="w-3 h-3 text-orange-600 dark:text-orange-400" />
+                    <Wand2 className="w-3 h-3 text-orange-700 dark:text-orange-400" />
                     {btn.label}
                   </Button>
                 ))}
@@ -1789,7 +1562,7 @@ DESIGN REQUIREMENTS:
                   value={customInstruction}
                   onChange={(e) => setCustomInstruction(e.target.value)}
                   placeholder="Custom rewrite instruction (e.g., focus on automotive Tier-1 suppliers)..."
-                  className="flex-1 h-8 px-3 text-xs rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
+                  className="flex-1 h-8 px-3 text-xs rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-400"
                 />
                 <Button
                   type="button"
@@ -1821,7 +1594,7 @@ DESIGN REQUIREMENTS:
                       type="button"
                       size="sm"
                       onClick={handleRestoreLocalEdit}
-                      className="h-7 gap-1 text-xs bg-sky-600 hover:bg-sky-500 text-white"
+                      className="h-7 gap-1 text-xs bg-sky-700 hover:bg-sky-800 text-white"
                     >
                       <Undo2 className="w-3.5 h-3.5" /> Restore
                     </Button>
@@ -1856,8 +1629,8 @@ DESIGN REQUIREMENTS:
                     isTooLong
                       ? "text-rose-600 dark:text-rose-400"
                       : isOptimal
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-amber-600 dark:text-amber-400"
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-amber-700 dark:text-amber-400"
                   }`}
                 >
                   {charCount} / {POST_LENGTH.limit} characters
@@ -1866,7 +1639,7 @@ DESIGN REQUIREMENTS:
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <span
-                  className="text-xs text-slate-500 dark:text-slate-400"
+                  className="text-xs text-slate-600 dark:text-slate-400"
                   aria-live="polite"
                 >
                   {isPublished

@@ -17,15 +17,17 @@ import { CalendarIntelligenceService } from '../../calendar-intelligence/applica
 import { BufferPublisherService } from '../application/buffer-publisher.service';
 import { PublisherCron } from '../application/publisher.cron';
 import { ConfirmOutcomeDto } from '../application/dtos/confirm-outcome.dto';
+import {
+  PublishingChannel,
+  ReschedulePostDto,
+  RetryPostDto,
+  SchedulePostDto,
+} from '../application/dtos/schedule.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { UserRole } from '@ignova/shared-types';
 import { Prisma, ScheduledPost } from '@prisma/client';
-
-type PublishingChannel = 'personal' | 'buffer';
-const PUBLISHING_CHANNELS: PublishingChannel[] = ['personal', 'buffer'];
-const MEDIA_TYPES = ['IMAGE', 'CAROUSEL_PDF', 'NONE'];
 
 @Controller('schedule')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -63,22 +65,7 @@ export class SchedulerController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async schedulePost(
-    @Body()
-    dto: {
-      draftId: string;
-      scheduledFor?: string;
-      publishingChannel?: PublishingChannel;
-      mediaType?: 'IMAGE' | 'CAROUSEL_PDF' | 'NONE';
-    },
-  ) {
-    if (!dto?.draftId) throw new BadRequestException('draftId is required');
-    if (dto.mediaType && !MEDIA_TYPES.includes(dto.mediaType)) {
-      throw new BadRequestException(
-        `mediaType must be one of: ${MEDIA_TYPES.join(', ')}`,
-      );
-    }
-
+  async schedulePost(@Body() dto: SchedulePostDto) {
     const draft = await this.prisma.contentDraft.findUnique({
       where: { id: dto.draftId },
     });
@@ -108,7 +95,7 @@ export class SchedulerController {
     let recommendedSlot: Date | null = null;
 
     if (dto.scheduledFor) {
-      slot = this.parseDate(dto.scheduledFor);
+      slot = new Date(dto.scheduledFor);
     } else {
       const rec = await this.calendarService.getRecommendedSlot(dto.draftId);
       slot = rec.slot;
@@ -150,8 +137,7 @@ export class SchedulerController {
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async reschedulePost(
     @Param('id') id: string,
-    @Body()
-    dto: { scheduledFor: string; publishingChannel?: PublishingChannel },
+    @Body() dto: ReschedulePostDto,
   ) {
     const post = await this.prisma.scheduledPost.findUnique({ where: { id } });
     if (!post) throw new NotFoundException('Scheduled post not found');
@@ -163,9 +149,9 @@ export class SchedulerController {
     this.assertOutcomeKnown(post);
 
     const data: Prisma.ScheduledPostUpdateManyMutationInput = {
-      scheduledFor: this.parseDate(dto?.scheduledFor),
+      scheduledFor: new Date(dto.scheduledFor),
     };
-    if (dto?.publishingChannel) {
+    if (dto.publishingChannel) {
       data.publishingChannel = await this.resolveChannel(dto.publishingChannel);
     }
     // Rescheduling a failed post puts it back in the queue.
@@ -183,10 +169,7 @@ export class SchedulerController {
    */
   @Post(':id/retry')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async retryPost(
-    @Param('id') id: string,
-    @Body() dto: { publishingChannel?: PublishingChannel } = {},
-  ) {
+  async retryPost(@Param('id') id: string, @Body() dto: RetryPostDto) {
     const post = await this.prisma.scheduledPost.findUnique({ where: { id } });
     if (!post) throw new NotFoundException('Scheduled post not found');
     if (post.status !== 'FAILED') {
@@ -195,7 +178,7 @@ export class SchedulerController {
     this.assertOutcomeKnown(post);
 
     const channel = await this.resolveChannel(
-      dto?.publishingChannel ?? (post.publishingChannel as PublishingChannel),
+      dto.publishingChannel ?? (post.publishingChannel as PublishingChannel),
     );
 
     const updated = await this.updateIfUnchanged(post, {
@@ -357,16 +340,6 @@ export class SchedulerController {
     });
   }
 
-  private parseDate(value?: string): Date {
-    const date = value ? new Date(value) : null;
-    if (!date || Number.isNaN(date.getTime())) {
-      throw new BadRequestException(
-        'scheduledFor must be a valid ISO date-time',
-      );
-    }
-    return date;
-  }
-
   private async hasPersonalLinkedIn(): Promise<boolean> {
     const connection = await this.prisma.oAuthConnection.findFirst({
       where: { provider: 'linkedin' },
@@ -381,17 +354,11 @@ export class SchedulerController {
    * post is never queued for a channel that would fail.
    */
   private async resolveChannel(
-    requested?: string | null,
+    requested?: PublishingChannel | null,
   ): Promise<PublishingChannel> {
     const webhookReady = this.bufferPublisher.isConfigured();
-    const channel = (requested ||
-      (webhookReady ? 'buffer' : 'personal')) as PublishingChannel;
+    const channel = requested || (webhookReady ? 'buffer' : 'personal');
 
-    if (!PUBLISHING_CHANNELS.includes(channel)) {
-      throw new BadRequestException(
-        `publishingChannel must be one of: ${PUBLISHING_CHANNELS.join(', ')}`,
-      );
-    }
     if (channel === 'buffer' && !webhookReady) {
       throw new BadRequestException(
         'The Company Page webhook is not configured. Set COMPANY_PAGE_WEBHOOK_URL on the API.',

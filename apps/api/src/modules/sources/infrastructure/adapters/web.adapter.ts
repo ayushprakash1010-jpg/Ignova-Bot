@@ -34,8 +34,7 @@ export class WebAdapter {
     url: string,
     linkSelector?: string,
   ): Promise<ExtractedArticle[]> {
-    this.ssrfGuard.assertSafeUrl(url);
-    const $ = cheerio.load(await fetchText(url, HTML_ACCEPT));
+    const $ = cheerio.load(await fetchText(this.ssrfGuard, url, HTML_ACCEPT));
 
     let links: string[] = [];
     $(linkSelector || 'a').each((_, el) => {
@@ -91,8 +90,7 @@ export class WebAdapter {
   }
 
   async fetchUrl(url: string): Promise<ExtractedArticle[]> {
-    this.ssrfGuard.assertSafeUrl(url);
-    const $ = cheerio.load(await fetchText(url, HTML_ACCEPT));
+    const $ = cheerio.load(await fetchText(this.ssrfGuard, url, HTML_ACCEPT));
 
     $('nav, footer, aside, .ad, .ads, script, style, noscript').remove();
 

@@ -32,6 +32,7 @@ import {
   PUBLISH_POLL_MS,
 } from "@/lib/scheduled-post";
 import { ConfirmPostOutcome } from "@/components/confirm-post-outcome";
+import { LoadError } from "@/components/load-error";
 
 type StatusFilter = "ALL" | "QUEUED" | "PUBLISHED" | "FAILED";
 
@@ -312,14 +313,14 @@ export default function CalendarPage() {
               "PUBLISHED",
               "Published",
               counts.PUBLISHED,
-              "bg-emerald-600 text-white",
+              "bg-emerald-700 text-white",
             )}
             {(counts.FAILED > 0 || statusFilter === "FAILED") &&
               filterButton(
                 "FAILED",
                 "Failed",
                 counts.FAILED,
-                "bg-rose-600 text-white",
+                "bg-rose-700 text-white",
               )}
           </div>
 
@@ -364,13 +365,7 @@ export default function CalendarPage() {
           <Loader2 className="w-4 h-4 animate-spin" /> Loading calendar...
         </div>
       ) : loadError ? (
-        <div className="py-8 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center gap-3">
-          <AlertTriangle className="h-8 w-8 text-rose-600 dark:text-rose-400" />
-          <p className="text-muted-foreground">{loadError}</p>
-          <Button size="sm" variant="outline" onClick={() => void load()}>
-            Try again
-          </Button>
-        </div>
+        <LoadError message={loadError} onRetry={() => void load()} />
       ) : posts.length === 0 ? (
         <div className="text-muted-foreground py-8 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-lg p-8 text-center flex flex-col items-center justify-center">
           <CalendarIcon className="h-10 w-10 mb-4 text-muted-foreground/50" />
@@ -407,7 +402,7 @@ export default function CalendarPage() {
                     <CalendarIcon className="w-5 h-5 mr-2 text-muted-foreground" />
                     {formatDay(day)}
                   </span>
-                  <span className="text-xs font-normal text-slate-500 dark:text-zinc-500">
+                  <span className="text-xs font-normal text-slate-600 dark:text-slate-400">
                     {dayPosts.length} {dayPosts.length === 1 ? "post" : "posts"}
                   </span>
                 </h3>
@@ -435,7 +430,7 @@ export default function CalendarPage() {
                         }
                       >
                         <CardHeader className="pb-3">
-                          <div className="flex justify-between items-start gap-2 mb-2">
+                          <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
                             <Badge
                               variant="outline"
                               className={status.className}
@@ -523,7 +518,7 @@ export default function CalendarPage() {
                                 size="sm"
                                 onClick={() => handleRetry(post)}
                                 disabled={busy}
-                                className="h-7 gap-1 bg-rose-600 hover:bg-rose-500 text-white"
+                                className="h-7 gap-1 bg-rose-700 hover:bg-rose-800 text-white"
                               >
                                 {busy ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -602,7 +597,7 @@ export default function CalendarPage() {
                                   href={post.publishedUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                                  className="flex items-center py-1 text-blue-600 dark:text-blue-400 hover:underline font-medium"
                                 >
                                   <ExternalLink className="w-4 h-4 mr-1.5" />
                                   View on LinkedIn
@@ -610,7 +605,7 @@ export default function CalendarPage() {
                               )}
                             <Link
                               href={`/dashboard/content/${post.draftId}`}
-                              className="flex items-center text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                              className="flex items-center py-1 text-blue-600 dark:text-blue-400 hover:underline font-medium"
                             >
                               <FileText className="w-4 h-4 mr-1.5" />
                               {editable ? "Edit draft" : "Open draft"}
