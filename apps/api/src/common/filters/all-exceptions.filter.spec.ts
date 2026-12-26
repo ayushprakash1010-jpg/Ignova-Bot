@@ -1,4 +1,5 @@
 import { ArgumentsHost, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   GoogleGenerativeAIError,
   GoogleGenerativeAIFetchError,
@@ -45,5 +46,29 @@ describe('AllExceptionsFilter', () => {
       503,
       expect.stringContaining('Try again'),
     ]);
+  });
+
+  it('answers database errors without showing table names or code', () => {
+    const known = (code: string) =>
+      answer(
+        new Prisma.PrismaClientKnownRequestError(
+          'Invalid `prisma.contentDraft.findUnique()` invocation',
+          { code, clientVersion: '6' },
+        ),
+      );
+
+    expect(known('P2023')).toEqual([400, expect.stringContaining('id')]);
+    expect(known('P2025')).toEqual([404, expect.stringContaining('Not found')]);
+    expect(known('P1001')).toEqual([
+      500,
+      'The database could not complete this request.',
+    ]);
+    expect(
+      answer(
+        new Prisma.PrismaClientValidationError('Argument `where` is missing', {
+          clientVersion: '6',
+        }),
+      ),
+    ).toEqual([500, 'The database could not complete this request.']);
   });
 });

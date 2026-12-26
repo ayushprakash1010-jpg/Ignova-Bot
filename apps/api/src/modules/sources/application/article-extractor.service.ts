@@ -91,10 +91,6 @@ export class ArticleExtractorService {
   async extractFromUrl(rawUrl: string): Promise<ExtractedArticlePayload> {
     let resolvedUrl = rawUrl;
     try {
-      // Check the URL as given before any request, including the Google News
-      // resolver below; the decoded URL is checked again before it is fetched.
-      this.ssrfGuard.assertSafeUrl(rawUrl);
-
       if (isGoogleNewsUrl(rawUrl)) {
         const decoded = await this.resolveGoogleNewsUrl(rawUrl);
         if (decoded && !isGoogleNewsUrl(decoded)) {
@@ -105,21 +101,15 @@ export class ArticleExtractorService {
         }
       }
 
-      this.ssrfGuard.assertSafeUrl(resolvedUrl);
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8500);
-      const response = await fetch(resolvedUrl, {
+      const response = await this.ssrfGuard.fetch(resolvedUrl, {
         headers: {
           'User-Agent': this.userAgent,
           Accept:
             'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'en-IN,en;q=0.9',
         },
-        redirect: 'follow',
-        signal: controller.signal,
+        signal: AbortSignal.timeout(8500),
       });
-      clearTimeout(timeout);
 
       if (response.url && !response.url.includes('news.google.com')) {
         resolvedUrl = response.url;
@@ -195,14 +185,10 @@ export class ArticleExtractorService {
 
   private async resolveGoogleNewsUrl(gnewsUrl: string): Promise<string | null> {
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
-      const res = await fetch(gnewsUrl, {
+      const res = await this.ssrfGuard.fetch(gnewsUrl, {
         headers: { 'User-Agent': this.userAgent },
-        redirect: 'follow',
-        signal: controller.signal,
+        signal: AbortSignal.timeout(6000),
       });
-      clearTimeout(timeout);
 
       if (res.url && !res.url.includes('news.google.com')) {
         return res.url;

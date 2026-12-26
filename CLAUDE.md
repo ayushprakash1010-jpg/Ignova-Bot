@@ -68,10 +68,11 @@ Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_
 ### Runtime config and conventions
 
 - Feature flags and tunable thresholds are `SystemSetting` rows (for example `feature.semantic_dedup`, `config.analysis_threshold`), seeded in `prisma/seed.ts`. They are read through `SettingsCacheService`, an in-process cache with a 5-minute TTL that assumes a single instance.
-- Global `ValidationPipe` has `whitelist` and `forbidNonWhitelisted`, so DTOs must declare every accepted field with class-validator decorators.
+- Global `ValidationPipe` has `whitelist` and `forbidNonWhitelisted`, so DTOs must declare every accepted field with class-validator decorators. `common/dto/request-dtos.spec.ts` fails when an endpoint takes a body or query without a DTO.
 - `ResponseTransformInterceptor` wraps responses as `{ data, ... }`. Paginated responses that already have `{ data, meta }` pass through unchanged. On the web side, the axios response interceptor already returns `response.data`, which is that envelope, so callers read `.data` from it once.
 - Auth: JWT access/refresh via Passport, with `JwtAuthGuard` + `RolesGuard` and the `@CurrentUser()` / `@Roles()` decorators. Revoked tokens are stored in the DB. OAuth tokens (LinkedIn) are encrypted at rest with `OAUTH_TOKEN_ENCRYPTION_KEY` (`common/encryption`).
-- Outbound fetches of user-supplied URLs must go through `SsrfGuardService`.
+- Outbound reads of user-supplied URLs, feeds and article pages must use `SsrfGuardService.fetch`, which also checks every redirect.
+- CORS (`common/http/cors.ts`) allows the web app, `FRONTEND_URL`, localhost:3000 and the comma-separated `CORS_ORIGINS`.
 - Bull Board is mounted at `/admin/queues` behind basic auth.
 
 ## Web architecture

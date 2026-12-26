@@ -13,6 +13,10 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { UserRole } from '@ignova/shared-types';
+import {
+  CreateBrandVoiceDto,
+  UpdateBrandVoiceDto,
+} from '../application/dtos/brand-voice.dto';
 
 @Controller('brand-voices')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -26,13 +30,13 @@ export class BrandVoiceController {
 
   @Post()
   @Roles(UserRole.ADMIN)
-  async create(@Body() body: any) {
+  async create(@Body() body: CreateBrandVoiceDto) {
     return this.repository.create(body);
   }
 
   @Put(':id')
   @Roles(UserRole.ADMIN)
-  async update(@Param('id') id: string, @Body() body: any) {
+  async update(@Param('id') id: string, @Body() body: UpdateBrandVoiceDto) {
     return this.repository.update(id, body);
   }
 

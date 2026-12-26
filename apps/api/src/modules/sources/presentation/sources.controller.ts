@@ -8,6 +8,7 @@ import {
   Body,
   Query,
   UseGuards,
+  NotFoundException,
 } from '@nestjs/common';
 import { CreateSourceUseCase } from '../application/use-cases/create-source.use-case';
 import { UpdateSourceUseCase } from '../application/use-cases/update-source.use-case';
@@ -16,11 +17,11 @@ import { TriggerCrawlUseCase } from '../application/use-cases/trigger-crawl.use-
 import { SyncCatalogUseCase } from '../application/use-cases/sync-catalog.use-case';
 import { SourceRepository } from '../infrastructure/source.repository';
 import { CreateSourceDto } from '../application/dtos/create-source.dto';
+import { SourcesQueryDto } from '../application/dtos/sources-query.dto';
 import { UpdateSourceDto } from '../application/dtos/update-source.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
-import { SourceStatus, SourceCategory } from '@prisma/client';
 import { UserRole } from '@ignova/shared-types';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { UpdateQualityDto } from '../application/dtos/update-quality.dto';
@@ -40,15 +41,11 @@ export class SourcesController {
   ) {}
 
   @Get()
-  async findAll(
-    @Query('skip') skip?: number,
-    @Query('take') take?: number,
-    @Query('status') status?: SourceStatus,
-    @Query('category') category?: SourceCategory,
-  ) {
+  async findAll(@Query() query: SourcesQueryDto) {
+    const { skip, take, limit, status, category } = query;
     return this.sourceRepository.findAll({
-      skip: skip ? Number(skip) : 0,
-      take: take ? Number(take) : 50,
+      skip,
+      take: take ?? limit,
       status,
       category,
     });
@@ -102,7 +99,7 @@ export class SourcesController {
   async updateQuality(@Param('id') id: string, @Body() dto: UpdateQualityDto) {
     const existing = await this.sourceRepository.findById(id);
     if (!existing) {
-      throw new Error(`Source ${id} not found`);
+      throw new NotFoundException(`Source ${id} not found`);
     }
 
     const freshness =

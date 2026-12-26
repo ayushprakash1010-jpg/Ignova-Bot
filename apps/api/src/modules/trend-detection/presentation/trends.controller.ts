@@ -8,6 +8,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { TrendDetectionService } from '../application/trend-detection.service';
+import {
+  RunDetectionQueryDto,
+  TrendsQueryDto,
+} from '../application/dtos/trends-query.dto';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DomainEvents, UserRole } from '@ignova/shared-types';
@@ -25,20 +29,13 @@ export class TrendsController {
   ) {}
 
   @Get()
-  async getTrends(
-    @Query('type') type?: any,
-    @Query('status') status?: any,
-    @Query('skip') skip?: string,
-    @Query('take') take?: string,
-  ) {
+  async getTrends(@Query() query: TrendsQueryDto) {
+    const { skip, take, limit, type, status } = query;
     return this.prisma.trend.findMany({
-      where: {
-        ...(type && { type }),
-        ...(status && { status }),
-      },
+      where: { type, status },
       orderBy: { score: 'desc' },
-      skip: skip ? parseInt(skip, 10) : 0,
-      take: take ? parseInt(take, 10) : 20,
+      skip,
+      take: take ?? limit ?? 20,
     });
   }
 
@@ -63,7 +60,7 @@ export class TrendsController {
 
   @Post('run-detection')
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
-  async runDetection(@Query('window') window?: string) {
+  async runDetection(@Query() { window }: RunDetectionQueryDto) {
     const days = window ? parseInt(window, 10) : 7;
     await this.trendService.detectTrends(days);
     return { success: true, message: `Detection ran for ${days} days window.` };

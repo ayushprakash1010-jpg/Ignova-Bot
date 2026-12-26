@@ -39,10 +39,18 @@ export class AuthModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(
+        // Counts failed logins only. The web server logs people in, so they
+        // all share its address, and one person's logins must not lock out
+        // the rest.
         rateLimit({
-          windowMs: 15 * 60 * 1000, // 15 minutes
-          max: 5, // 5 requests
-          message: 'Too many login attempts, please try again later.',
+          windowMs: 15 * 60 * 1000,
+          limit: 10,
+          skipSuccessfulRequests: true,
+          standardHeaders: true,
+          legacyHeaders: false,
+          message: {
+            error: 'Too many failed logins. Try again in 15 minutes.',
+          },
         }),
       )
       .forRoutes({ path: 'auth/login', method: RequestMethod.POST });

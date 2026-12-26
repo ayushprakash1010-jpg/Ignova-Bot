@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { REQUEST_TIMEOUT_KEY } from '../../../common/decorators/request-timeout.decorator';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
 import { ContentController } from './content.controller';
@@ -67,18 +66,6 @@ function setup(draft: Record<string, unknown> = {}) {
 }
 
 describe('ContentController.updateStatus', () => {
-  it('refuses statuses the scheduler owns, and unknown ones', async () => {
-    const { controller, repository } = setup();
-
-    for (const status of ['PUBLISHED', 'SCHEDULED', 'bogus', undefined]) {
-      await expect(
-        controller.updateStatus('draft-1', { status: status as never }),
-      ).rejects.toThrow(BadRequestException);
-    }
-    expect(repository.findById).not.toHaveBeenCalled();
-    expect(repository.updateStatus).not.toHaveBeenCalled();
-  });
-
   it('approves a draft and announces it', async () => {
     const { controller, repository, eventEmitter, prisma } = setup();
 
@@ -172,9 +159,6 @@ describe('ContentController text endpoints', () => {
         quality: { issues, review: null },
       },
     );
-    await expect(
-      controller.addVersion('draft-1', { content: '  ' }),
-    ).rejects.toThrow(BadRequestException);
   });
 
   it('rewrites from the saved source and checks the result against it', async () => {

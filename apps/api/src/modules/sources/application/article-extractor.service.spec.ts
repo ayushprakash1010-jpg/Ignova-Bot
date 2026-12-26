@@ -15,6 +15,9 @@ describe('ArticleExtractorService URL safety', () => {
         headers: { 'content-type': 'text/html' },
       }),
     );
+    jest
+      .spyOn(SsrfGuardService.prototype as any, 'resolve')
+      .mockResolvedValue(['93.184.216.34']);
     extractor = new ArticleExtractorService(new SsrfGuardService());
   });
 

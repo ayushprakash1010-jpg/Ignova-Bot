@@ -7,6 +7,10 @@ import {
   Body,
   UseGuards,
 } from '@nestjs/common';
+import {
+  ClustersQueryDto,
+  FinalizeClusterDto,
+} from '../application/dtos/cluster.dto';
 import { StoryClusterRepository } from '../infrastructure/story-cluster.repository';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
@@ -19,15 +23,11 @@ export class StoryClustersController {
   constructor(private readonly repository: StoryClusterRepository) {}
 
   @Get()
-  async getClusters(
-    @Query('status') status?: any,
-    @Query('theme') theme?: string,
-    @Query('skip') skip?: string,
-    @Query('take') take?: string,
-  ) {
+  async getClusters(@Query() query: ClustersQueryDto) {
+    const { skip, take, limit, status, theme } = query;
     return this.repository.findMany({
-      skip: skip ? parseInt(skip, 10) : 0,
-      take: take ? parseInt(take, 10) : 20,
+      skip,
+      take: take ?? limit,
       status,
       theme,
     });
@@ -42,8 +42,7 @@ export class StoryClustersController {
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async finalizeCluster(
     @Param('id') id: string,
-    @Body('theme') theme: string,
-    @Body('synthesisText') synthesisText: string,
+    @Body() { theme, synthesisText }: FinalizeClusterDto,
   ) {
     return this.repository.finalizeCluster(id, theme, synthesisText);
   }

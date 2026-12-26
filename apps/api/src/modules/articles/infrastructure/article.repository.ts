@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { ArticleStatus, Article } from '@prisma/client';
+import { ArticleStatus, ArticleTopic, Article } from '@prisma/client';
 
 @Injectable()
 export class ArticleRepository {
@@ -11,7 +11,7 @@ export class ArticleRepository {
     take?: number;
     sourceId?: string;
     status?: ArticleStatus;
-    topic?: string;
+    topic?: ArticleTopic;
   }) {
     const { skip = 0, take = 20, sourceId, status, topic } = params;
     const where: any = {};
