@@ -1,3 +1,5 @@
+import { decodeEntities } from '../../../common/utils/decode-entities';
+
 /**
  * Works out which publisher a post should credit in its "Source:" line.
  *
@@ -104,7 +106,8 @@ export function googleNewsPublisher(source: unknown): {
   const element = Array.isArray(source) ? source[0] : source;
   const name = typeof element === 'string' ? element : element?._;
   return {
-    name: (typeof name === 'string' && name.trim()) || undefined,
+    name:
+      (typeof name === 'string' && decodeEntities(name).trim()) || undefined,
     url: element?.$?.url,
   };
 }

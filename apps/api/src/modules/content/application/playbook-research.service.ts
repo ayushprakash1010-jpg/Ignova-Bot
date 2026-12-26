@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PlaybookSubtopic, Prisma } from '@prisma/client';
+import { ArticleTopic, PlaybookSubtopic, Prisma } from '@prisma/client';
 import { IgnovaTopicKey } from '@ignova/shared-types';
 import { z } from 'zod';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
@@ -7,7 +7,10 @@ import { DAY_MS } from '../../../common/utils/ist-time';
 import { sanitizeForPrompt } from '../../../common/utils/prompt-sanitizer';
 import { LlmService } from '../../llm/llm.service';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
-import { ArticleExtractorService } from '../../sources/application/article-extractor.service';
+import {
+  ArticleExtractorService,
+  ReadFailure,
+} from '../../sources/application/article-extractor.service';
 import {
   titleSimilarity,
   titleWords,
@@ -15,6 +18,7 @@ import {
 import { GoogleNewsService } from '../../sources/application/google-news.service';
 import { HUNTER_SEARCHES } from '../../sources/domain/news-search';
 import {
+  hostnameOf,
   publisherToCredit,
   resolvePublisher,
 } from '../../sources/domain/publisher';
@@ -26,8 +30,10 @@ import { PLAYBOOK_CATALOG } from '../domain/playbook-catalog';
 const WINDOW_DAYS = 365;
 const MAX_STORED = 8;
 const MAX_NEWS = 20;
-/** Articles opened per playbook, and how many of them at once. */
-const MAX_READ = 6;
+/** Many sites refuse automated reading, so twice as many are chosen as needed. */
+const MAX_PICKS = 12;
+/** Readable articles the AI searches for passages at a time. */
+const ENOUGH_ARTICLES = 6;
 const READ_AT_ONCE = 3;
 /** Less text than this is a teaser or a login wall. */
 const MIN_ARTICLE_CHARS = 800;
@@ -52,12 +58,22 @@ export class NoEvidenceError extends Error {
 }
 
 interface Candidate {
+  /** Whether it matches the subject's search words, or only its topic. */
+  onSubject: boolean;
   title: string;
   url: string;
   publisher?: string;
   publishedAt: Date;
   /** Known for stored articles; a news story is opened only when picked. */
   text?: string;
+}
+
+/** What happened to the articles that were opened, for the log and the dashboard. */
+interface ReadingReport {
+  opened: number;
+  read: number;
+  /** Reason, then the sites it happened on. */
+  unread: Map<string, string[]>;
 }
 
 interface ReadArticle {
@@ -112,18 +128,30 @@ export class PlaybookResearchService {
   async research(subtopic: PlaybookSubtopic): Promise<string> {
     const candidates = await this.findCandidates(subtopic);
     const picked = await this.choose(subtopic, candidates);
-    const articles = await this.read(picked);
-    const passages = await this.collectPassages(subtopic, articles);
+    const report: ReadingReport = { opened: 0, read: 0, unread: new Map() };
+
+    // The AI's choice first. The other articles only when that gave too little.
+    const unopened = [...picked];
+    let articles = await this.read(unopened, report);
+    let passages = await this.collectPassages(subtopic, articles);
+    if (this.writeNotes(passages).length < MIN_PASSAGES) {
+      unopened.push(...inReadingOrder(candidates, picked));
+      articles = await this.read(unopened, report);
+      passages = [
+        ...passages,
+        ...(await this.collectPassages(subtopic, articles)),
+      ];
+    }
 
     const notes = this.writeNotes(passages);
+    this.logger.log(
+      `Research for "${subtopic.title}": ${notes.length} passages from ${new Set(passages.map((p) => p.article.publisher)).size} publishers. ${describeReading(report, { withSites: true })}`,
+    );
     if (notes.length < MIN_PASSAGES) {
       throw new NoEvidenceError(
-        `Not enough evidence: ${notes.length} usable passages in ${articles.length} articles`,
+        `Not enough evidence: ${notes.length} usable passages. ${describeReading(report)}`,
       );
     }
-    this.logger.log(
-      `Research for "${subtopic.title}": ${notes.length} passages from ${new Set(passages.map((p) => p.article.publisher)).size} publishers`,
-    );
     return [NOTES_HEADING, ...notes].join('\n\n');
   }
 
@@ -133,7 +161,7 @@ export class PlaybookResearchService {
   ): Promise<Candidate[]> {
     const search = this.searchFor(subtopic);
     const [stored, news] = await Promise.allSettled([
-      this.storedArticles(search),
+      this.storedArticles(search, subtopic.topic),
       this.googleNews.search(
         `(${search}) (manufacturing OR factory)`,
         WINDOW_DAYS,
@@ -160,7 +188,7 @@ export class PlaybookResearchService {
         continue;
       }
       known.push(words);
-      candidates.push(story);
+      candidates.push({ ...story, onSubject: true });
     }
     if (candidates.length === 0) {
       throw new NoEvidenceError('No articles were found on this subject');
@@ -176,16 +204,31 @@ export class PlaybookResearchService {
     return entry?.search ?? HUNTER_SEARCHES[topic as IgnovaTopicKey];
   }
 
-  private async storedArticles(search: string): Promise<Candidate[]> {
-    const words = Prisma.sql`to_tsvector('english', title || ' ' || raw_text)`;
+  /**
+   * Articles with the subject's search words, best match first. Any places left
+   * go to the newest articles of the same topic.
+   */
+  private async storedArticles(
+    search: string,
+    topic: ArticleTopic,
+  ): Promise<Candidate[]> {
     const query = Prisma.sql`websearch_to_tsquery('english', ${search})`;
-    const matches = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "articles"
-      WHERE "status" <> 'SKIPPED'
-        AND length(raw_text) >= ${MIN_ARTICLE_CHARS}
-        AND coalesce(published_at, discovered_at) >= ${new Date(Date.now() - WINDOW_DAYS * DAY_MS)}
-        AND ${words} @@ ${query}
-      ORDER BY ts_rank(${words}, ${query}) DESC
+    const matches = await this.prisma.$queryRaw<
+      Array<{ id: string; onSubject: boolean }>
+    >`
+      WITH readable AS MATERIALIZED (
+        SELECT id, "topic", coalesce(published_at, discovered_at) AS date,
+          to_tsvector('english', title || ' ' || raw_text) AS words
+        FROM "articles"
+        WHERE "status" <> 'SKIPPED'
+          AND length(raw_text) >= ${MIN_ARTICLE_CHARS}
+          AND coalesce(published_at, discovered_at) >= ${new Date(Date.now() - WINDOW_DAYS * DAY_MS)}
+      )
+      SELECT id, words @@ ${query} AS "onSubject" FROM readable
+      WHERE words @@ ${query} OR "topic" = ${topic}::"ArticleTopic"
+      ORDER BY "onSubject" DESC,
+        CASE WHEN words @@ ${query} THEN ts_rank(words, ${query}) END DESC,
+        date DESC
       LIMIT ${MAX_STORED}`;
     if (matches.length === 0) return [];
 
@@ -193,13 +236,18 @@ export class PlaybookResearchService {
       where: { id: { in: matches.map(({ id }) => id) } },
       include: { source: { select: { url: true } } },
     });
-    return articles.map((article) => ({
-      title: article.title,
-      url: article.externalUrl,
-      publisher: publisherToCredit(article) ?? undefined,
-      publishedAt: article.publishedAt ?? article.discoveredAt,
-      text: article.rawText ?? undefined,
-    }));
+    return matches.flatMap(({ id, onSubject }) => {
+      const article = articles.find((row) => row.id === id);
+      if (!article) return [];
+      return {
+        onSubject,
+        title: article.title,
+        url: article.externalUrl,
+        publisher: publisherToCredit(article) ?? undefined,
+        publishedAt: article.publishedAt ?? article.discoveredAt,
+        text: article.rawText ?? undefined,
+      };
+    });
   }
 
   private async choose(
@@ -209,7 +257,7 @@ export class PlaybookResearchService {
     const { picks } = await this.llm.generateStructured(
       this.prompts.render(this.prompts.getActive('playbook-sources'), {
         ...this.subjectOf(subtopic),
-        maxPicks: MAX_READ,
+        maxPicks: MAX_PICKS,
         candidates: candidates.map(({ title, publisher, publishedAt }) => ({
           title,
           publisher,
@@ -222,27 +270,52 @@ export class PlaybookResearchService {
     return [...new Set(picks)]
       .map((number) => candidates[number - 1])
       .filter(Boolean)
-      .slice(0, MAX_READ);
+      .slice(0, MAX_PICKS);
   }
 
-  /** The picked articles that can be read and credited. */
-  private async read(candidates: Candidate[]): Promise<ReadArticle[]> {
+  /**
+   * Opens articles from the front of the list, and takes them off it, until
+   * enough can be read and credited.
+   */
+  private async read(
+    unopened: Candidate[],
+    report: ReadingReport,
+  ): Promise<ReadArticle[]> {
     const articles: ReadArticle[] = [];
-    // A few at a time: Render's free plan has 512 MB of memory.
-    for (let i = 0; i < candidates.length; i += READ_AT_ONCE) {
-      const batch = await Promise.all(
-        candidates.slice(i, i + READ_AT_ONCE).map((c) => this.readOne(c)),
+    while (articles.length < ENOUGH_ARTICLES && unopened.length > 0) {
+      // A few at a time: Render's free plan has 512 MB of memory.
+      const batch = unopened.splice(
+        0,
+        Math.min(READ_AT_ONCE, ENOUGH_ARTICLES - articles.length),
       );
-      articles.push(...batch.filter((article) => article !== null));
+      const results = await Promise.all(
+        batch.map((candidate) => this.readOne(candidate)),
+      );
+      for (const result of results) {
+        report.opened++;
+        if ('text' in result) {
+          report.read++;
+          articles.push(result);
+        } else {
+          const sites = report.unread.get(result.reason) ?? [];
+          report.unread.set(result.reason, [...sites, result.site]);
+        }
+      }
     }
     return articles;
   }
 
-  private async readOne(candidate: Candidate): Promise<ReadArticle | null> {
+  private async readOne(
+    candidate: Candidate,
+  ): Promise<ReadArticle | { reason: string; site: string }> {
     let { text, publisher } = candidate;
+    const site = candidate.publisher ?? hostnameOf(candidate.url) ?? 'unknown';
     if (!text) {
       const page = await this.extractor.extractFromUrl(candidate.url);
-      if (isBlockedPublisher(page.resolvedUrl)) return null;
+      if (page.failure) return { reason: failureText(page.failure), site };
+      if (isBlockedPublisher(page.resolvedUrl)) {
+        return { reason: 'blocked publisher', site };
+      }
       text = page.fullText;
       publisher = resolvePublisher({
         url: page.resolvedUrl,
@@ -250,7 +323,10 @@ export class PlaybookResearchService {
         siteName: page.siteName,
       });
     }
-    if (!text || text.length < MIN_ARTICLE_CHARS || !publisher) return null;
+    if (!text || text.length < MIN_ARTICLE_CHARS) {
+      return { reason: 'too little text', site };
+    }
+    if (!publisher) return { reason: 'unknown publisher', site };
     return {
       title: cleanForPrompt(candidate.title, 300),
       publisher: cleanForPrompt(publisher, 80),
@@ -307,6 +383,39 @@ export class PlaybookResearchService {
   private subjectOf({ topic, title, angle }: PlaybookSubtopic) {
     return { topicKey: topic as IgnovaTopicKey, title, angle };
   }
+}
+
+/** The articles the AI left out: those on the subject first, then its topic. */
+function inReadingOrder(
+  candidates: Candidate[],
+  picked: Candidate[],
+): Candidate[] {
+  const rest = candidates.filter((candidate) => !picked.includes(candidate));
+  return [
+    ...rest.filter(({ onSubject }) => onSubject),
+    ...rest.filter(({ onSubject }) => !onSubject),
+  ];
+}
+
+function failureText({ at, reason }: ReadFailure): string {
+  return at === 'google' ? `Google News link not opened, ${reason}` : reason;
+}
+
+/** "Read 2 of 5 articles. Not read: 2 × HTTP 403 (Mint, NDTV); 1 × ..." */
+function describeReading(
+  { opened, read, unread }: ReadingReport,
+  { withSites = false } = {},
+): string {
+  const reasons = [...unread]
+    .sort(([, a], [, b]) => b.length - a.length)
+    .map(
+      ([reason, sites]) =>
+        `${sites.length} × ${reason}${withSites ? ` (${[...new Set(sites)].join(', ')})` : ''}`,
+    );
+  return [
+    `Read ${read} of ${opened} articles.`,
+    ...(reasons.length > 0 ? [`Not read: ${reasons.join('; ')}.`] : []),
+  ].join(' ');
 }
 
 /** Sanitised, and without tags that could close the prompt's <article> block. */

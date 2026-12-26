@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as Parser from 'rss-parser';
+import { decodeEntities } from '../../../common/utils/decode-entities';
 import { googleNewsSearchUrl, parsePublishedAt } from '../domain/news-search';
 import {
   RSS_SOURCE_FIELD,
@@ -34,7 +35,10 @@ export class GoogleNewsService {
         if (!item.title || !item.link) return [];
         const publisher = googleNewsPublisher(item.source);
         return {
-          title: stripPublisherSuffix(item.title, publisher.name),
+          title: stripPublisherSuffix(
+            decodeEntities(item.title),
+            publisher.name,
+          ),
           url: item.link,
           publisher: publisher.name,
           publisherUrl: publisher.url,

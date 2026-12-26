@@ -53,6 +53,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "compression": "^1.8.1",
+    "entities": "^7.0.1",
     "express-basic-auth": "^1.2.1",
     "express-rate-limit": "^8.6.1",
     "helmet": "^8.3.0",

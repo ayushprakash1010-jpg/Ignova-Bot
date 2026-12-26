@@ -44,6 +44,26 @@ describe('RssAdapter', () => {
     ]);
   });
 
+  it('turns HTML codes into characters, also when a feed encodes them twice', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(`<rss version="2.0"><channel><item>
+        <title>India&amp;#039;s forging plants &amp;amp; foundries</title>
+        <link>https://feed.example/1?a=1&amp;b=2</link>
+        <description><![CDATA[India&amp;#039;s plants cut scrap.]]></description>
+        <source url="https://td.example">Tool &amp;amp; Die</source>
+      </item></channel></rss>`),
+    );
+
+    await expect(read()).resolves.toEqual([
+      expect.objectContaining({
+        title: "India's forging plants & foundries",
+        url: 'https://feed.example/1?a=1&b=2',
+        rawText: "India's plants cut scrap.",
+        publisher: 'Tool & Die',
+      }),
+    ]);
+  });
+
   it('refuses private addresses without contacting them', async () => {
     await expect(
       adapter.fetch({ url: 'http://169.254.169.254/feed' }),
