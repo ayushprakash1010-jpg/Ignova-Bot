@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { JobCatchUpService } from './job-catch-up.service';
 
 describe('JobCatchUpService', () => {
-  // The hunter is due at 8:45 and the playbooks at 9:00 in the morning, Indian time.
+  // Due in the morning, Indian time: hunter 8:45, playbooks 9:00, summary 10:00.
   const at = (istTime: string) => new Date(`2026-12-25T${istTime}:00+05:30`);
 
   let env: Record<string, string>;
@@ -31,6 +31,7 @@ describe('JobCatchUpService', () => {
       jobRuns as any,
       { runNewsHunter: jest.fn().mockResolvedValue({}) } as any,
       { generateDailyPlaybooks: jest.fn().mockResolvedValue({}) } as any,
+      { sendSummary: jest.fn().mockResolvedValue({}) } as any,
     );
   });
   afterEach(() => {
@@ -38,10 +39,11 @@ describe('JobCatchUpService', () => {
     jest.restoreAllMocks();
   });
 
-  it('runs both daily jobs when the API slept through their time', async () => {
+  it('runs the daily jobs in order when the API slept through their time', async () => {
     await expect(service.catchUp(at('11:30'))).resolves.toEqual([
       'hunter',
       'playbooks',
+      'summary',
     ]);
     expect(jobRuns.run).toHaveBeenCalledWith(
       'hunter',
@@ -57,18 +59,26 @@ describe('JobCatchUpService', () => {
   it('leaves jobs that are not due yet', async () => {
     await expect(service.catchUp(at('08:30'))).resolves.toEqual([]);
     await expect(service.catchUp(at('08:50'))).resolves.toEqual(['hunter']);
+    await expect(service.catchUp(at('09:30'))).resolves.toEqual([
+      'hunter',
+      'playbooks',
+    ]);
   });
 
   it.each(['SUCCEEDED', 'PARTIAL', 'RUNNING'])(
     'does not repeat a run that is %s',
     async (status) => {
-      runs = { hunter: [status], playbooks: [status] };
+      runs = { hunter: [status], playbooks: [status], summary: [status] };
       await expect(service.catchUp(at('11:30'))).resolves.toEqual([]);
     },
   );
 
   it('tries a failed job once more, then stops for the day', async () => {
-    runs = { hunter: ['FAILED'], playbooks: ['FAILED', 'FAILED'] };
+    runs = {
+      hunter: ['FAILED'],
+      playbooks: ['FAILED', 'FAILED'],
+      summary: ['SUCCEEDED'],
+    };
     await expect(service.catchUp(at('11:30'))).resolves.toEqual(['hunter']);
   });
 

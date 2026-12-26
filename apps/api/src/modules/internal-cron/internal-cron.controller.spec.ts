@@ -29,6 +29,7 @@ describe('InternalCronController', () => {
       { generateDailyPlaybooks: work.playbooks } as any,
       { finalizeClusters: work.clusters } as any,
       { handleCron: work.trends } as any,
+      { sendSummary: work.summary } as any,
     );
     (controller as any).logger = { log: jest.fn() };
   });

@@ -17,6 +17,7 @@ import { CrawlSchedulerService } from '../sources/application/crawl-scheduler.se
 import { OriginalContentCron } from '../content/application/original-content.cron';
 import { ClusterFinalizationCron } from '../story-clustering/application/cluster-finalization.cron';
 import { TrendDetectionCron } from '../trend-detection/application/trend-detection.cron';
+import { DailySummaryCron } from '../daily-summary/application/daily-summary.cron';
 import {
   JOB_NAMES,
   JobName,
@@ -42,6 +43,7 @@ export class InternalCronController {
     private readonly playbookCron: OriginalContentCron,
     private readonly clusterCron: ClusterFinalizationCron,
     private readonly trendCron: TrendDetectionCron,
+    private readonly summaryCron: DailySummaryCron,
   ) {}
 
   @Post(':job')
@@ -114,6 +116,10 @@ export class InternalCronController {
       case 'trends':
         return this.jobRuns.run(job, 'EXTERNAL_CRON', () =>
           this.trendCron.handleCron(),
+        );
+      case 'summary':
+        return this.jobRuns.run(job, 'EXTERNAL_CRON', () =>
+          this.summaryCron.sendSummary(),
         );
     }
   }
