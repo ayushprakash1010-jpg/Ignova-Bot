@@ -80,7 +80,7 @@ export default function LandingPage() {
           <ThemeToggle variant="compact" />
           <Link
             href="/login"
-            className="text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-gray-300 dark:hover:text-white transition-colors"
+            className="py-1 whitespace-nowrap text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-gray-300 dark:hover:text-white transition-colors"
           >
             Sign In
           </Link>

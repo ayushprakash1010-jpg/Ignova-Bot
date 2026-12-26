@@ -521,7 +521,7 @@ export default function AnalyticsPage() {
                           <td className="px-6 py-4 font-medium">
                             {p.promptKey} (v{p.version})
                           </td>
-                          <td className="px-6 py-4 text-emerald-500">
+                          <td className="px-6 py-4 text-emerald-700 dark:text-emerald-400">
                             {p.successRate.toFixed(1)}%
                           </td>
                           <td className="px-6 py-4">
