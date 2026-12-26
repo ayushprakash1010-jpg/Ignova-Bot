@@ -3,6 +3,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { ArticleRepository } from './infrastructure/article.repository';
 import { AnalysisProcessor } from './application/analysis.processor';
 import { EmbeddingProcessor } from './application/embedding.processor';
+import { HtmlCodeCleanupService } from './application/html-code-cleanup.service';
 import { ArticlesController } from './presentation/articles.controller';
 import { QUEUES } from '../../infrastructure/queue/queue.constants';
 
@@ -15,7 +16,12 @@ import { QUEUES } from '../../infrastructure/queue/queue.constants';
     ),
   ],
   controllers: [ArticlesController],
-  providers: [ArticleRepository, AnalysisProcessor, EmbeddingProcessor],
+  providers: [
+    ArticleRepository,
+    AnalysisProcessor,
+    EmbeddingProcessor,
+    HtmlCodeCleanupService,
+  ],
   exports: [ArticleRepository],
 })
 export class ArticlesModule {}

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as Parser from 'rss-parser';
 import { SsrfGuardService } from '../../../../common/security/ssrf-guard.service';
+import { decodeEntities } from '../../../../common/utils/decode-entities';
 import { RSS_SOURCE_FIELD, googleNewsPublisher } from '../../domain/publisher';
 import { fetchText } from './fetch-text';
 
@@ -58,14 +59,16 @@ export class RssAdapter {
     return feed.items
       .map((item: any) => {
         const publisher = googleNewsPublisher(item.source);
+        const author = item.creator || item.author;
+        const text = item.contentSnippet || item.content || item.title;
         return {
-          title: item.title || 'Untitled',
+          title: decodeEntities(item.title || 'Untitled'),
           url: item.link || '',
-          author: item.creator || item.author,
+          author: typeof author === 'string' ? decodeEntities(author) : author,
           publisher: publisher.name,
           publisherUrl: publisher.url,
           publishedAt: item.pubDate ? new Date(item.pubDate) : undefined,
-          rawText: item.contentSnippet || item.content || item.title,
+          rawText: text && decodeEntities(text),
           imageUrl: this.extractImageFromItem(item),
         };
       })
