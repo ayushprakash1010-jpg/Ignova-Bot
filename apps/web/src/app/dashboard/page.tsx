@@ -418,7 +418,7 @@ export default function DashboardPage() {
                 </div>
                 <Link
                   href="/dashboard/trends"
-                  className="text-sm text-orange-700 hover:text-orange-800 dark:text-orange-400 dark:hover:text-orange-300 flex items-center font-medium"
+                  className="py-1 text-sm text-orange-700 hover:text-orange-800 dark:text-orange-400 dark:hover:text-orange-300 flex items-center font-medium"
                 >
                   See all trends <ArrowRight className="ml-1 h-3 w-3" />
                 </Link>
@@ -455,7 +455,7 @@ export default function DashboardPage() {
                 </div>
                 <Link
                   href={`/dashboard/content/${drafts[0].id}`}
-                  className="text-sm text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300 flex items-center font-medium"
+                  className="py-1 text-sm text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300 flex items-center font-medium"
                 >
                   Review or schedule post{" "}
                   <ArrowRight className="ml-1 h-3 w-3" />
