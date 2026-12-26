@@ -21,9 +21,11 @@ export class SitemapAdapter {
     url: string;
     config?: any;
   }): Promise<ExtractedArticle[]> {
-    this.ssrfGuard.assertSafeUrl(source.url);
-
-    const xml = await fetchText(source.url, 'application/xml, text/xml, */*');
+    const xml = await fetchText(
+      this.ssrfGuard,
+      source.url,
+      'application/xml, text/xml, */*',
+    );
     const $ = cheerio.load(xml, { xmlMode: true });
 
     // <loc> tags contain the URLs

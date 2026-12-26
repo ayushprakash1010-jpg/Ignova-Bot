@@ -5,9 +5,9 @@ import {
   Request,
   Get,
   Body,
-  BadRequestException,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { ConnectOAuthDto, UpdatePasswordDto } from './dtos/auth.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -38,38 +38,19 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Post('oauth-connect')
-  async linkOAuth(
-    @CurrentUser() user: User,
-    @Body()
-    body: {
-      provider: string;
-      providerAccountId: string;
-      accessToken: string;
-      refreshToken?: string;
-      expiresAt?: string | number;
-    },
-  ) {
-    let expiresAtDate: Date | undefined = undefined;
-    if (body.expiresAt) {
-      if (typeof body.expiresAt === 'number') {
-        // If it's in seconds since epoch (like NextAuth sometimes provides)
-        // Check if it's seconds or milliseconds. If it's < 10^12, likely seconds
-        if (body.expiresAt < 10000000000) {
-          expiresAtDate = new Date(body.expiresAt * 1000);
-        } else {
-          expiresAtDate = new Date(body.expiresAt);
-        }
-      } else {
-        expiresAtDate = new Date(body.expiresAt);
-      }
-    }
+  async linkOAuth(@CurrentUser() user: User, @Body() body: ConnectOAuthDto) {
+    const { expiresAt } = body;
+    // Seconds since 1970 have ten digits, milliseconds thirteen.
+    const isSeconds = expiresAt !== undefined && expiresAt < 1e10;
 
     await this.authService.linkOAuthAccount(user.id, {
       provider: body.provider,
       providerAccountId: body.providerAccountId,
       accessToken: body.accessToken,
       refreshToken: body.refreshToken,
-      expiresAt: expiresAtDate,
+      expiresAt: expiresAt
+        ? new Date(isSeconds ? expiresAt * 1000 : expiresAt)
+        : undefined,
     });
     return { success: true };
   }
@@ -89,12 +70,8 @@ export class AuthController {
   @Post('password')
   async updatePassword(
     @CurrentUser() user: User,
-    @Body() body: { currentPassword?: string; newPassword: string },
+    @Body() body: UpdatePasswordDto,
   ) {
-    if (!body.newPassword || body.newPassword.length < 6) {
-      throw new BadRequestException('Password must be at least 6 characters');
-    }
-
     await this.authService.updatePassword(
       user.id,
       body.newPassword,

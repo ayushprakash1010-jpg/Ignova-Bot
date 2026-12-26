@@ -4,6 +4,7 @@ import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import * as compression from 'compression';
 import { rateLimit } from 'express-rate-limit';
+import { allowedOrigins, corsOptions } from './common/http/cors';
 import * as Sentry from '@sentry/node';
 import { nodeProfilingIntegration } from '@sentry/profiling-node';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
@@ -33,30 +34,14 @@ async function bootstrap() {
   // Compression
   app.use(compression());
 
-  // Enable CORS
-  const frontendUrl = configService.get<string>('FRONTEND_URL');
-  const allowedOrigins = [
-    'http://localhost:3000',
-    'https://ignova-bot.vercel.app',
-    'https://ignovaconsulting.com',
-    'https://www.ignovaconsulting.com',
-  ];
-  if (frontendUrl && !allowedOrigins.includes(frontendUrl)) {
-    allowedOrigins.push(frontendUrl);
-  }
-  app.enableCors({
-    origin: (origin, callback) => {
-      if (
-        !origin ||
-        allowedOrigins.includes(origin) ||
-        origin.endsWith('.vercel.app')
-      ) {
-        return callback(null, true);
-      }
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
-    },
-    credentials: true,
-  });
+  app.enableCors(
+    corsOptions(
+      allowedOrigins({
+        frontendUrl: configService.get<string>('FRONTEND_URL'),
+        corsOrigins: configService.get<string>('CORS_ORIGINS'),
+      }),
+    ),
+  );
 
   // Global Rate Limiting: 1000 requests / minute per IP
   app.use(
@@ -64,25 +49,6 @@ async function bootstrap() {
       windowMs: 1 * 60 * 1000,
       max: 1000,
       message: 'Too many requests, please try again later.',
-    }),
-  );
-
-  // HIGH-02: Strict login rate limit — 10 attempts per 15 minutes per IP.
-  // Prevents brute-force password attacks. Uses same express-rate-limit package.
-  // This middleware is scoped ONLY to the login endpoint and does not affect any other route.
-  app.use(
-    '/api/v1/auth/login',
-    rateLimit({
-      windowMs: 15 * 60 * 1000, // 15 minutes
-      max: 10, // 10 login attempts per 15 minutes per IP
-      message: {
-        statusCode: 429,
-        message:
-          'Too many login attempts from this IP. Please try again after 15 minutes.',
-        error: 'Too Many Requests',
-      },
-      standardHeaders: true,
-      legacyHeaders: false,
     }),
   );
 

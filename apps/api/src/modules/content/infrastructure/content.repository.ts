@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { ArticleTopic, Prisma } from '@prisma/client';
+import { ArticleTopic, ContentStatus, Prisma } from '@prisma/client';
 import { PostQuality, reviewScore } from '@ignova/shared-types';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import type { WrittenDrafts } from '../application/draft-writer.service';
@@ -83,7 +83,7 @@ export class ContentRepository {
   async findMany(params: {
     skip?: number;
     take?: number;
-    status?: any;
+    status?: ContentStatus;
     articleId?: string;
     topicKey?: ArticleTopic;
     sourceType?: string;

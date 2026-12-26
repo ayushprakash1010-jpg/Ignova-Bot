@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/node';
 import {
   GoogleGenerativeAIError,
@@ -26,6 +27,16 @@ function geminiFailure(error: GoogleGenerativeAIError): string {
   return "Gemini didn't give a usable answer. Try again in a minute.";
 }
 
+/** Prisma's own messages show table names and source code. The log has them. */
+const DATABASE_FAILURE = 'The database could not complete this request.';
+
+/** Database errors that have an answer for the caller. */
+const DATABASE_ANSWERS: Record<string, [HttpStatus, string]> = {
+  P2002: [HttpStatus.CONFLICT, 'This already exists.'],
+  P2023: [HttpStatus.BAD_REQUEST, 'The id in this address is not valid.'],
+  P2025: [HttpStatus.NOT_FOUND, 'Not found. It may have been deleted.'],
+};
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -42,7 +53,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       status = exception.getStatus();
       message = exception.getResponse();
     } else if (exception instanceof Error) {
-      if (exception instanceof GoogleGenerativeAIError) {
+      if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+        [status, message] = DATABASE_ANSWERS[exception.code] ?? [
+          status,
+          DATABASE_FAILURE,
+        ];
+      } else if (exception.name.startsWith('PrismaClient')) {
+        message = DATABASE_FAILURE;
+      } else if (exception instanceof GoogleGenerativeAIError) {
         status = HttpStatus.SERVICE_UNAVAILABLE;
         message = geminiFailure(exception);
       } else {

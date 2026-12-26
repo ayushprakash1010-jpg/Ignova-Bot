@@ -163,9 +163,7 @@ export default function DashboardPage() {
   const { data: drafts, isLoading: loadingDrafts } = useQuery({
     queryKey: ["dashboard", "drafts"],
     queryFn: async () => {
-      const res = await apiClient.get(
-        "/content/drafts?status=APPROVED&limit=1",
-      );
+      const res = await apiClient.get("/content/drafts?status=APPROVED&take=1");
       return res.data;
     },
   });
@@ -173,7 +171,7 @@ export default function DashboardPage() {
   const { data: trends, isLoading: loadingTrends } = useQuery({
     queryKey: ["dashboard", "trends"],
     queryFn: async () => {
-      const res = await apiClient.get("/trends?status=DETECTED&limit=1");
+      const res = await apiClient.get("/trends?status=DETECTED&take=1");
       return res.data;
     },
   });

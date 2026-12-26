@@ -1,5 +1,6 @@
 import { Controller, Get, Put, Param, Body, UseGuards } from '@nestjs/common';
 import { PromptService } from '../infrastructure/prompt.service';
+import { ActivatePromptDto } from '../application/dtos/activate-prompt.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
@@ -31,7 +32,10 @@ export class PromptsController {
 
   @Put(':key/activate')
   @Roles(UserRole.ADMIN)
-  activatePrompt(@Param('key') key: string, @Body('version') version: string) {
+  activatePrompt(
+    @Param('key') key: string,
+    @Body() { version }: ActivatePromptDto,
+  ) {
     this.promptService.setActive(key, version);
     return { success: true, key, activeVersion: version };
   }

@@ -37,9 +37,8 @@ export class RssAdapter {
     url: string;
     config?: any;
   }): Promise<ExtractedArticle[]> {
-    this.ssrfGuard.assertSafeUrl(source.url);
-
     const xml = await fetchText(
+      this.ssrfGuard,
       source.url,
       'application/rss+xml, application/xml, application/atom+xml, text/xml, text/html, */*',
     );

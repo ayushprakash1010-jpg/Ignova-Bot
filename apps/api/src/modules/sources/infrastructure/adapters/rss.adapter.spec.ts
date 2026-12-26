@@ -20,6 +20,9 @@ describe('RssAdapter', () => {
   const read = () => adapter.fetch({ url: 'https://feed.example/rss' });
 
   beforeEach(() => {
+    jest
+      .spyOn(SsrfGuardService.prototype as any, 'resolve')
+      .mockResolvedValue(['93.184.216.34']);
     fetchMock.mockReset();
     jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
   });

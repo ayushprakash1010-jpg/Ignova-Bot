@@ -1,3 +1,4 @@
+import { SsrfGuardService } from '../../../common/security/ssrf-guard.service';
 import { Logger } from '@nestjs/common';
 import { UnknownOutcomeError } from '../domain/send-errors';
 import { PublisherCron } from './publisher.cron';
@@ -97,6 +98,7 @@ function setup(posts: Row[], env: Record<string, string> = {}) {
       { get: (key: string) => env[key] } as any,
       webhook as any,
       jobRuns as any,
+      new SsrfGuardService(),
     );
   return { cron: makeCron(), makeCron, prisma, webhook, jobRuns, emitter };
 }
