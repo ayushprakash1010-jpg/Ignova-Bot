@@ -13,6 +13,7 @@ import { ContentRepository } from '../infrastructure/content.repository';
 import { FeedbackService } from '../../feedback/application/feedback.service';
 import { DraftQualityService } from '../application/draft-quality.service';
 import { InfographicService } from '../application/infographic.service';
+import { TodayService } from '../application/today.service';
 import {
   DraftWriterService,
   cleanModelText,
@@ -22,6 +23,7 @@ import {
   DraftFeedbackDto,
   DraftsQueryDto,
   GenerateCustomDto,
+  NextDraftQueryDto,
   RewriteDraftDto,
   SelectVersionDto,
   UpdateCarouselDto,
@@ -65,6 +67,7 @@ export class ContentController {
     private readonly prisma: PrismaService,
     private readonly eventEmitter: EventEmitter2,
     private readonly infographics: InfographicService,
+    private readonly today: TodayService,
   ) {}
 
   @Get('drafts')
@@ -78,6 +81,22 @@ export class ContentController {
       topicKey,
       sourceType,
     });
+  }
+
+  /** The best drafts to review now, a few per topic. */
+  @Get('today')
+  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  async getToday() {
+    return this.today.getToday();
+  }
+
+  @Get('drafts/:id/next')
+  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  async getNextDraft(
+    @Param('id') id: string,
+    @Query() filters: NextDraftQueryDto,
+  ) {
+    return { id: await this.repository.findNextId(id, filters) };
   }
 
   @Get('drafts/:id')
@@ -158,7 +177,7 @@ export class ContentController {
   @Roles(UserRole.ADMIN, UserRole.EDITOR)
   async updateStatus(
     @Param('id') id: string,
-    @Body() { status }: UpdateDraftStatusDto,
+    @Body() { status, rejectReason, rejectNote }: UpdateDraftStatusDto,
   ) {
     const draft = await this.repository.findById(id);
     // Scheduling owns these states: changing them here would leave the draft
@@ -183,7 +202,10 @@ export class ContentController {
       throw new BadRequestException('Cannot approve a draft with no versions');
     }
 
-    const updated = await this.repository.updateStatus(id, status);
+    const updated = await this.repository.updateStatus(id, status, {
+      reason: rejectReason,
+      note: rejectNote,
+    });
     // A failed post whose draft is dropped leaves the Calendar and the
     // failed-posts count instead of waiting for a retry that won't come.
     if (

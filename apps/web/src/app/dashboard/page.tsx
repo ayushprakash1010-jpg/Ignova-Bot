@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { trendName } from "@/lib/labels";
+import { lastPostLabel, trendName } from "@/lib/labels";
 import { LoadError } from "@/components/load-error";
 import {
   Card,
@@ -19,7 +19,7 @@ import {
   FileText,
   CheckCircle,
   Brain,
-  RefreshCw,
+  ListChecks,
   Eye,
   ArrowRight,
   Factory,
@@ -125,13 +125,6 @@ interface SystemProblem {
   message: string;
 }
 
-function lastPostLabel(days: number | null): string {
-  if (days === null) return "No post in 60 days";
-  if (days === 0) return "Last post today";
-  if (days === 1) return "Last post yesterday";
-  return `Last post ${days} days ago`;
-}
-
 export default function DashboardPage() {
   const {
     data: overview,
@@ -210,10 +203,10 @@ export default function DashboardPage() {
         </div>
         <div className="flex flex-wrap gap-3">
           <Link
-            href="/dashboard/sources"
-            className="inline-flex items-center justify-center rounded-md text-sm font-medium bg-orange-600 text-white h-10 px-4 py-2 hover:bg-orange-500 transition-colors shadow-xs"
+            href="/dashboard/today"
+            className="inline-flex items-center justify-center rounded-md text-sm font-medium bg-orange-700 text-white h-10 px-4 py-2 hover:bg-orange-800 transition-colors shadow-xs"
           >
-            <RefreshCw className="mr-2 h-4 w-4" /> Sources
+            <ListChecks className="mr-2 h-4 w-4" /> Review today&apos;s posts
           </Link>
           <Link
             href="/dashboard/content"

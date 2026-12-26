@@ -10,6 +10,11 @@ import {
   MaxLength,
 } from 'class-validator';
 import { ArticleTopic, ContentStatus } from '@prisma/client';
+import {
+  MAX_REJECT_NOTE,
+  REJECT_REASON_KEYS,
+  RejectReason,
+} from '@ignova/shared-types';
 import { PageQueryDto } from '../../../../common/dto/page-query.dto';
 import type { RewriteMode } from '../../../prompts/templates/writer/rewrite.v1';
 
@@ -85,6 +90,26 @@ export class UpdateCarouselDto {
 export class UpdateDraftStatusDto {
   @IsIn(MANUAL_DRAFT_STATUSES)
   status: ManualDraftStatus;
+
+  /** Kept only with status REJECTED. */
+  @IsOptional()
+  @IsIn(REJECT_REASON_KEYS)
+  rejectReason?: RejectReason;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_REJECT_NOTE)
+  rejectNote?: string;
+}
+
+/** The filters of the queue the editor came from. */
+export class NextDraftQueryDto {
+  @IsEnum(ContentStatus)
+  status: ContentStatus;
+
+  @IsOptional()
+  @IsEnum(ArticleTopic)
+  topicKey?: ArticleTopic;
 }
 
 export class DraftFeedbackDto {

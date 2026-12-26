@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Card,
@@ -36,12 +36,21 @@ import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { useApiGet } from "@/lib/api/hooks/useApiGet";
 import { trendName } from "@/lib/labels";
+import {
+  QUEUE_STATUSES,
+  QueueFilters,
+  queueQuery,
+  readQueueFilters,
+} from "@/lib/queue-filters";
 import { LoadError } from "@/components/load-error";
+import { RejectDialog } from "@/components/reject-dialog";
 import {
   IGNOVA_TOPICS,
   IGNOVA_TOPIC_KEYS,
   IgnovaTopicKey,
   readPostQuality,
+  REJECT_REASONS,
+  RejectReason,
   reviewScore,
 } from "@ignova/shared-types";
 import { scoreColor } from "@/components/post-quality-panel";
@@ -97,6 +106,8 @@ interface DraftPreview {
   topicKey?: IgnovaTopicKey;
   selectedVersionId?: string;
   carouselPdfUrl?: string;
+  rejectReason?: RejectReason | null;
+  rejectNote?: string | null;
   createdAt: string;
   article?: {
     title: string;
@@ -127,8 +138,14 @@ export default function ContentQueuePage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isRejectingAll, setIsRejectingAll] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("DRAFT");
-  const [topicFilter, setTopicFilter] = useState<string>("ALL");
+  const filters = readQueueFilters(useSearchParams());
+  const setFilters = (change: Partial<QueueFilters>) =>
+    window.history.replaceState(
+      null,
+      "",
+      `/dashboard/content${queueQuery({ ...filters, ...change })}`,
+    );
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
 
   // Custom Post Studio dialog state
   const [isCustomOpen, setIsCustomOpen] = useState(false);
@@ -139,8 +156,8 @@ export default function ContentQueuePage() {
   const [customNotes, setCustomNotes] = useState("");
   const [isGeneratingCustom, setIsGeneratingCustom] = useState(false);
 
-  let url = `/content/drafts?status=${statusFilter}&take=${MAX_DRAFTS}`;
-  if (topicFilter !== "ALL") url += `&topicKey=${topicFilter}`;
+  let url = `/content/drafts?status=${filters.status}&take=${MAX_DRAFTS}`;
+  if (filters.topic) url += `&topicKey=${filters.topic}`;
   const { data, isLoading, error, refetch } = useApiGet<DraftPreview[]>(url);
   const drafts = data ?? [];
 
@@ -149,22 +166,8 @@ export default function ContentQueuePage() {
       old?.filter((draft) => !ids.has(draft.id)),
     );
 
-  const handleRejectOne = async (id: string) => {
-    try {
-      await apiClient.put(`/content/drafts/${id}/status`, {
-        status: "REJECTED",
-      });
-      removeFromList(new Set([id]));
-      toast.success("Draft rejected.");
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to reject draft."));
-    }
-  };
-
   const shownDrafts = `${drafts.length} ${
-    topicFilter === "ALL"
-      ? ""
-      : `${IGNOVA_TOPICS[topicFilter as IgnovaTopicKey].shortLabel} `
+    filters.topic ? `${IGNOVA_TOPICS[filters.topic].shortLabel} ` : ""
   }${drafts.length === 1 ? "draft" : "drafts"}`;
 
   const handleRejectAll = async () => {
@@ -348,7 +351,7 @@ export default function ContentQueuePage() {
             </DialogContent>
           </Dialog>
 
-          {drafts.length > 0 && statusFilter === "DRAFT" && (
+          {drafts.length > 0 && filters.status === "DRAFT" && (
             <>
               <div className="flex items-center gap-2 bg-orange-50 border border-orange-200 dark:bg-orange-500/10 dark:border-orange-500/30 rounded-lg px-4 py-2">
                 <Clock className="h-4 w-4 text-orange-600 dark:text-orange-400" />
@@ -379,9 +382,9 @@ export default function ContentQueuePage() {
       {/* 6-Topic Filter Bar */}
       <div className="flex flex-wrap gap-2">
         <button
-          onClick={() => setTopicFilter("ALL")}
+          onClick={() => setFilters({ topic: null })}
           className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-            topicFilter === "ALL"
+            filters.topic === null
               ? "bg-orange-600 text-white border-transparent shadow-xs"
               : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:text-white"
           }`}
@@ -391,9 +394,9 @@ export default function ContentQueuePage() {
         {IGNOVA_TOPIC_KEYS.map((key) => (
           <button
             key={key}
-            onClick={() => setTopicFilter(key)}
+            onClick={() => setFilters({ topic: key })}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-              topicFilter === key
+              filters.topic === key
                 ? "bg-orange-50 text-orange-700 border-orange-300 dark:bg-slate-800 dark:text-orange-400 dark:border-orange-500/40"
                 : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900 dark:bg-transparent dark:text-slate-400 dark:border-slate-700 dark:hover:text-white"
             }`}
@@ -404,19 +407,19 @@ export default function ContentQueuePage() {
       </div>
 
       <Tabs
-        defaultValue="DRAFT"
-        onValueChange={setStatusFilter}
+        value={filters.status}
+        onValueChange={(status) => setFilters({ status })}
         className="space-y-4"
       >
         <TabsList>
-          <TabsTrigger value="DRAFT">Pending Review</TabsTrigger>
-          <TabsTrigger value="APPROVED">Approved</TabsTrigger>
-          <TabsTrigger value="SCHEDULED">Scheduled</TabsTrigger>
-          <TabsTrigger value="PUBLISHED">Published</TabsTrigger>
-          <TabsTrigger value="REJECTED">Rejected</TabsTrigger>
+          {Object.entries(QUEUE_STATUSES).map(([status, label]) => (
+            <TabsTrigger key={status} value={status}>
+              {label}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
-        <TabsContent value={statusFilter} className="space-y-4">
+        <TabsContent value={filters.status} className="space-y-4">
           {isLoading ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -518,12 +521,13 @@ export default function ContentQueuePage() {
                             AI {score}
                           </span>
                         )}
-                        {statusFilter === "DRAFT" && (
+                        {filters.status === "DRAFT" && (
                           <Button
                             variant="ghost"
                             size="icon"
                             className="w-6 h-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-red-400 dark:hover:bg-red-500/10"
-                            onClick={() => handleRejectOne(draft.id)}
+                            onClick={() => setRejectingId(draft.id)}
+                            aria-label="Reject draft"
                             title="Reject draft"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -573,6 +577,13 @@ export default function ContentQueuePage() {
                         />
                       </div>
 
+                      {draft.rejectReason && (
+                        <p className="text-xs text-rose-700 dark:text-rose-300">
+                          Rejected: {REJECT_REASONS[draft.rejectReason]}
+                          {draft.rejectNote && `. ${draft.rejectNote}`}
+                        </p>
+                      )}
+
                       <div className="flex items-center gap-1.5 text-xs text-slate-500">
                         <Clock className="w-3 h-3" />
                         <span>
@@ -597,7 +608,7 @@ export default function ContentQueuePage() {
 
                     <CardFooter className="pt-0">
                       <Link
-                        href={`/dashboard/content/${draft.id}`}
+                        href={`/dashboard/content/${draft.id}${queueQuery(filters)}`}
                         className="w-full"
                       >
                         <Button
@@ -616,6 +627,16 @@ export default function ContentQueuePage() {
           )}
         </TabsContent>
       </Tabs>
+
+      <RejectDialog
+        draftId={rejectingId}
+        onClose={() => setRejectingId(null)}
+        onRejected={(id) => {
+          setRejectingId(null);
+          removeFromList(new Set([id]));
+          toast.success("Draft rejected.");
+        }}
+      />
     </div>
   );
 }

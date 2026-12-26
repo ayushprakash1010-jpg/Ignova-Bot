@@ -11,6 +11,14 @@ export function trendName(name: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** How long a topic has waited for a post. Null: nothing in the last 60 days. */
+export function lastPostLabel(days: number | null): string {
+  if (days === null) return "No post in 60 days";
+  if (days === 0) return "Last post today";
+  if (days === 1) return "Last post yesterday";
+  return `Last post ${days} days ago`;
+}
+
 const ARTICLE_STATUS_LABELS: Record<string, string> = {
   DISCOVERED: "Not analyzed yet",
   DEDUPLICATED: "Not analyzed yet",

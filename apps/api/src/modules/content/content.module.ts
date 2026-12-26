@@ -12,15 +12,20 @@ import { PlaybookResearchService } from './application/playbook-research.service
 import { InfographicService } from './application/infographic.service';
 import { StyleExamplesService } from './application/style-examples.service';
 import { PostVarietyService } from './application/post-variety.service';
+import { RejectLessonsService } from './application/reject-lessons.service';
+import { TodayService } from './application/today.service';
+import { AnalyticsModule } from '../analytics/analytics.module';
 import { SourcesModule } from '../sources/sources.module';
 
 @Module({
-  imports: [SourcesModule],
+  imports: [AnalyticsModule, SourcesModule],
   controllers: [ContentController, TrendDraftsController],
   providers: [
     DraftQualityService,
     StyleExamplesService,
     PostVarietyService,
+    RejectLessonsService,
+    TodayService,
     DraftWriterService,
     InfographicService,
     ContentRepository,
