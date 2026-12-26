@@ -58,7 +58,7 @@ The flow combines BullMQ queues (names in `infrastructure/queue/queue.constants.
 
 ### Scheduling: internal vs. external cron
 
-Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_CRON === 'true'`. When it is true, the job does nothing, and the work is triggered instead by `POST /api/v1/internal/cron/:job` (`publish | hunter | playbooks | crawl | clusters | trends`) with an `X-Cron-Secret` header. That endpoint returns `202` right away, runs the job asynchronously, and de-duplicates concurrent runs in memory. The callers are cron-job.org (see `CRON_SETUP.md`) or the manual `.github/workflows/cron-triggers.yml`. If you add a scheduled job, add both the guard and a case in `internal-cron.controller.ts`.
+Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_CRON === 'true'`. When it is true, the job does nothing, and the work is triggered instead by `POST /api/v1/internal/cron/:job` (`publish | hunter | playbooks | crawl | clusters | trends | summary`) with an `X-Cron-Secret` header. That endpoint returns `202` right away, runs the job asynchronously, and de-duplicates concurrent runs in memory. The callers are cron-job.org (see `CRON_SETUP.md`) or the manual `.github/workflows/cron-triggers.yml`. If you add a scheduled job, add the guard, a case in `internal-cron.controller.ts`, its name in `JOB_NAMES` and a label in `system-status.service.ts`, and run it through `JobRunService`. `DailySummaryCron` (10:00 IST) reports on the others and posts to `HEALTH_SUMMARY_WEBHOOK_URL` when that is set. Render Free blocks SMTP.
 
 ### LLM and prompts
 
@@ -78,5 +78,7 @@ Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_
 ## Web architecture
 
 - `/dashboard/*` pages (articles, content, clusters, trends, calendar, sources, analytics, settings) are client pages that call the API through `src/lib/api/api-client.ts`. That is an axios client that attaches the NextAuth session `accessToken`, cached for 60s.
+- `/dashboard/today` is the editors' main screen: `GET /content/today` returns the best drafts of each topic. Its one-key shortcuts go through `lib/review-shortcuts.ts`, which ignores typing areas and open dialogs. Rejecting stores a reason (`REJECT_REASONS` in `@ignova/shared-types`), and `RejectLessonsService` passes the writing-related ones to the writer prompts.
+- Load data with `useApiGet` and show `LoadError` when it fails, never zeros or an empty list. Colored text and buttons with white text use the 700 shades (`bg-orange-700`): the 600 shades fail WCAG AA contrast.
 - `auth.ts` (root of `apps/web`) supports NextAuth Credentials, which calls the Nest `/auth/login` + `/auth/me`, and LinkedIn OAuth. `src/middleware.ts` protects `/dashboard/*` and renews the session token. The image routes under `api/` check the login themselves (`src/lib/auth/with-login.ts`).
 - Visual asset generation runs in Next route handlers: `api/og`, `api/generate-carousel` (Satori + `pdf-lib` PDF), `api/generate-infographic`, `api/generate-image`, and `api/upload` (Vercel Blob). Brand styling for these comes from `@ignova/shared-types` `brand.config.ts`.
