@@ -199,7 +199,9 @@ async function main() {
   // 5. Evergreen playbook subtopics, 12 per IGNOVA pillar.
   // The list lives in src/modules/content/domain/playbook-catalog.ts.
   for (const entry of PLAYBOOK_CATALOG) {
-    const { previousTitles = [], ...subtopic } = entry;
+    // Only the fields the table has: `search` is read from the catalogue itself.
+    const { previousTitles = [], topic, title, angle, targetAudience } = entry;
+    const subtopic = { topic, title, angle, targetAudience };
 
     // A renamed subtopic keeps its row, and so its usage history.
     for (const previousTitle of previousTitles) {
@@ -233,10 +235,7 @@ async function main() {
       where: {
         topic_title: { topic: subtopic.topic, title: subtopic.title },
       },
-      update: {
-        angle: subtopic.angle,
-        targetAudience: subtopic.targetAudience,
-      },
+      update: { angle, targetAudience },
       create: subtopic,
     });
   }
