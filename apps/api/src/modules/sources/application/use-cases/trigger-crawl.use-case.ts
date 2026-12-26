@@ -7,6 +7,7 @@ import {
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { SourceRepository } from '../../infrastructure/source.repository';
+import { CRAWL_JOB_OPTIONS } from '../crawl-scheduler.service';
 
 @Injectable()
 export class TriggerCrawlUseCase {
@@ -42,7 +43,7 @@ export class TriggerCrawlUseCase {
     const job = await this.crawlQueue.add(
       'crawl',
       { sourceId: id, trigger: 'MANUAL' },
-      { removeOnComplete: 100, removeOnFail: 500 },
+      CRAWL_JOB_OPTIONS,
     );
 
     return { jobId: job.id as string };

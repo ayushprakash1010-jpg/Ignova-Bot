@@ -1,6 +1,24 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import {
+  DAY_MS,
+  atIstTime,
+  istDateKey,
+  startOfIstDay,
+} from '../../../common/utils/ist-time';
 
+const HOUR_MS = 60 * 60 * 1000;
+const SEARCH_DAYS = 60;
+
+interface PostingRules {
+  maxPerDay: number;
+  minHours: number;
+  /** Hours of the Indian day. */
+  startHour: number;
+  endHour: number;
+}
+
+/** Suggests when to publish, in Indian time whatever zone the server runs in. */
 @Injectable()
 export class CalendarIntelligenceService {
   private readonly logger = new Logger(CalendarIntelligenceService.name);
@@ -9,108 +27,91 @@ export class CalendarIntelligenceService {
 
   async getRecommendedSlot(
     draftId: string,
+    now: Date = new Date(),
   ): Promise<{ slot: Date; rationale: string }> {
     this.logger.log(`Calculating recommended slot for draft: ${draftId}`);
 
-    // Load rules
-    const rules = await this.prisma.calendarRule.findMany({
+    const rules = await this.loadRules();
+    const { maxPerDay, minHours, startHour, endHour } = rules;
+    const minSpacingMs = minHours * HOUR_MS;
+    const today = startOfIstDay(now);
+    const taken = await this.prisma.scheduledPost.findMany({
+      where: {
+        // From this morning, so a post that is already out counts towards today.
+        scheduledFor: {
+          gte: new Date(today.getTime() - minSpacingMs),
+          lt: new Date(today.getTime() + SEARCH_DAYS * DAY_MS + minSpacingMs),
+        },
+        status: { in: ['QUEUED', 'PUBLISHING', 'PUBLISHED'] },
+      },
+      select: { scheduledFor: true },
+    });
+
+    const hours = this.preferredHours(rules);
+    for (let offset = 0; offset < SEARCH_DAYS; offset++) {
+      const day = new Date(today.getTime() + offset * DAY_MS);
+      const onThisDay = taken.filter(
+        ({ scheduledFor }) => istDateKey(scheduledFor) === istDateKey(day),
+      );
+      if (onThisDay.length >= maxPerDay) continue;
+
+      const slot = hours
+        .map((hour) => atIstTime(day, { hour }))
+        .find(
+          (candidate) =>
+            candidate > now &&
+            taken.every(
+              ({ scheduledFor }) =>
+                Math.abs(scheduledFor.getTime() - candidate.getTime()) >=
+                minSpacingMs,
+            ),
+        );
+      if (slot) {
+        const posts = maxPerDay === 1 ? '1 post' : `${maxPerDay} posts`;
+        return {
+          slot,
+          rationale: `First free time under your posting rules: at most ${posts} a day, ${minHours} hours apart, between ${startHour}:00 and ${endHour}:00 IST.`,
+        };
+      }
+    }
+
+    throw new ConflictException(
+      `There is no free posting time in the next ${SEARCH_DAYS} days. Pick a time yourself.`,
+    );
+  }
+
+  private async loadRules(): Promise<PostingRules> {
+    const rules: PostingRules = {
+      maxPerDay: 1,
+      minHours: 4,
+      startHour: 8,
+      endHour: 20,
+    };
+    const rows = await this.prisma.calendarRule.findMany({
       where: { isActive: true },
     });
-    let maxPerDay = 1;
-    let minHours = 4;
-    let startHour = 8;
-    let endHour = 20;
-
-    rules.forEach((r: any) => {
-      const config = r.config as any;
-      if (r.ruleType === 'MAX_PER_DAY' && config.max) maxPerDay = config.max;
-      if (r.ruleType === 'SPACING' && config.minHours)
-        minHours = config.minHours;
-      if (r.ruleType === 'ALLOWED_TIMES' && config.startHour !== undefined) {
-        startHour = config.startHour;
-        endHour = config.endHour;
+    for (const { ruleType, config } of rows) {
+      const values = config as Record<string, number | undefined>;
+      if (ruleType === 'MAX_PER_DAY' && values.max) {
+        rules.maxPerDay = values.max;
       }
-    });
-
-    // Load upcoming scheduled posts for the next 14 days
-    const now = new Date();
-    const twoWeeks = new Date(now.getTime() + 14 * 24 * 3600 * 1000);
-    const upcoming = await this.prisma.scheduledPost.findMany({
-      where: {
-        scheduledFor: { gte: now, lte: twoWeeks },
-        status: { in: ['QUEUED', 'PUBLISHED'] },
-      },
-      orderBy: { scheduledFor: 'asc' },
-    });
-
-    // Preferred posting hours spread across the day (e.g. 9am, 1pm, 5pm)
-    // These are dynamically generated between startHour and endHour
-    const windowSize = endHour - startHour;
-    const preferredHours: number[] = [];
-    // Divide window into 3 slots (morning, midday, afternoon)
-    const numSlots = Math.min(maxPerDay, 3);
-    for (let i = 0; i < numSlots; i++) {
-      preferredHours.push(
-        Math.round(
-          startHour + (windowSize / numSlots) * i + windowSize / numSlots / 2,
-        ),
-      );
-    }
-    this.logger.log(`Preferred hours: ${preferredHours.join(', ')}`);
-
-    const minSpacingMs = minHours * 3600 * 1000;
-
-    // Try each day starting from today, for up to 14 days
-    for (let dayOffset = 0; dayOffset <= 14; dayOffset++) {
-      const dayCandidate = new Date(now);
-      dayCandidate.setDate(dayCandidate.getDate() + dayOffset);
-
-      const candidateDateString = dayCandidate.toISOString().split('T')[0];
-
-      // Count how many posts are already on this day
-      const postsOnDay = upcoming.filter(
-        (p: any) =>
-          p.scheduledFor.toISOString().split('T')[0] === candidateDateString,
-      );
-
-      if (postsOnDay.length >= maxPerDay) continue; // Day is full, try next
-
-      // Try each preferred hour slot for this day
-      for (const hour of preferredHours) {
-        const candidate = new Date(dayCandidate);
-        candidate.setHours(hour, 0, 0, 0);
-
-        // Ensure the slot is in the future
-        if (candidate <= now) continue;
-
-        // Check spacing against all existing scheduled posts
-        let hasConflict = false;
-        for (const p of upcoming) {
-          const diffMs = Math.abs(
-            p.scheduledFor.getTime() - candidate.getTime(),
-          );
-          if (diffMs < minSpacingMs) {
-            hasConflict = true;
-            break;
-          }
-        }
-
-        if (!hasConflict) {
-          return {
-            slot: candidate,
-            rationale: `Chosen slot complies with ${minHours}h spacing and falls within ${startHour}:00–${endHour}:00 optimal windows.`,
-          };
-        }
+      if (ruleType === 'SPACING' && values.minHours) {
+        rules.minHours = values.minHours;
+      }
+      if (ruleType === 'ALLOWED_TIMES' && values.startHour !== undefined) {
+        rules.startHour = values.startHour;
+        rules.endHour = values.endHour ?? rules.endHour;
       }
     }
+    return rules;
+  }
 
-    // Ultimate fallback: 3 days out at midday
-    const fallback = new Date(now);
-    fallback.setDate(fallback.getDate() + 3);
-    fallback.setHours(Math.round((startHour + endHour) / 2), 0, 0, 0);
-    return {
-      slot: fallback,
-      rationale: 'Fallback slot chosen due to high calendar density.',
-    };
+  /** Splits the posting window into up to three parts and takes the middle of each. */
+  private preferredHours({ maxPerDay, startHour, endHour }: PostingRules) {
+    const parts = Math.min(maxPerDay, 3);
+    const length = (endHour - startHour) / parts;
+    return Array.from({ length: parts }, (_, i) =>
+      Math.round(startHour + length * i + length / 2),
+    );
   }
 }

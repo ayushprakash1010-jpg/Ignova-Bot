@@ -1,227 +1,153 @@
-import {
-  DraftQualityService,
-  extractCheckableNumbers,
-  findUnsupportedNumbers,
-} from './draft-quality.service';
-import { HOUSE_STYLE_EXAMPLES } from '../../prompts/templates/writer/house-style-examples';
+import { DraftQualityService } from './draft-quality.service';
+import { PromptService } from '../../prompts/infrastructure/prompt.service';
 
-const STRONG_POST = `Most IIoT pilots in Indian plants stall before they reach a second line.
-The sensors work. The process underneath them does not.
+const review = (post: number, score: number, comment = 'Name the plant.') => ({
+  post,
+  comment,
+  usefulness: score,
+  specificity: score,
+  viewpoint: score,
+  fit: score,
+  voice: score,
+});
 
-When OEE sits at 58% because a die change takes 45 minutes, extra sensors only digitise the bottleneck. You get a sharper picture of the same loss.
-
-A dashboard cannot tell you which of those losses matter. Your shift supervisors can, if they know what to look for.
-
-Here is the sequence that works before any plant-wide telemetry:
-
-1. Baseline the six big losses across all three shifts.
-2. Run SMED on the bottleneck press first.
-3. Give shift supervisors a one-page visual trigger for each alarm.
-4. Automate only the signals someone has agreed to act on.
-
-The common mistake: buying the dashboard before agreeing on the standard work.
-
-Where did your last IIoT rollout stall?
-
-#Industry40 #IIoT #LeanManufacturing #MakeInIndia`;
+const draft = (overrides = {}) =>
+  ({
+    id: 'draft-1',
+    topicKey: 'SIX_SIGMA',
+    versions: [
+      { id: 'v2', content: 'Second version' },
+      { id: 'v1', content: 'First version\n' },
+    ],
+    ...overrides,
+  }) as any;
 
 describe('DraftQualityService', () => {
-  const service = new DraftQualityService();
+  let llm: { generateStructured: jest.Mock };
+  let observability: { trackRun: jest.Mock };
+  let variety: { recentOpenings: jest.Mock };
+  let repository: { sourceTextFor: jest.Mock; saveQuality: jest.Mock };
+  let service: DraftQualityService;
 
-  it('scores a sharp, mobile-formatted IGNOVA post highly with no warnings', () => {
-    const result = service.score(STRONG_POST);
-
-    expect(result.totalScore).toBeGreaterThanOrEqual(80);
-    expect(result.warnings).toEqual([]);
-    expect(service.needsPolish(result)).toBe(false);
+  beforeEach(() => {
+    llm = { generateStructured: jest.fn() };
+    observability = {
+      trackRun: jest.fn((_run: unknown, fn: () => Promise<unknown>) => fn()),
+    };
+    variety = { recentOpenings: jest.fn().mockResolvedValue([]) };
+    repository = {
+      sourceTextFor: jest.fn().mockReturnValue('Scrap fell to 2%.'),
+      saveQuality: jest.fn().mockResolvedValue(undefined),
+    };
+    service = new DraftQualityService(
+      new PromptService(),
+      llm as any,
+      observability as any,
+      variety as any,
+      repository as any,
+    );
   });
 
-  it('penalizes AI clichés and generic filler hooks', () => {
-    const weakPost = `Exciting news! In today's fast-paced world, this underscores the growing broader trend and game-changer paradigm shift in manufacturing. Everything is evolving rapidly.`;
+  describe('reviewPosts', () => {
+    it('scores every post of a draft in one call, in the order given', async () => {
+      llm.generateStructured.mockResolvedValue({
+        reviews: [review(2, 4), review(1, 2, 'Cut the first line.')],
+      });
 
-    const result = service.score(weakPost);
+      const reviews = await service.reviewPosts(['Post A', 'Post B'], {
+        topicKey: 'SIX_SIGMA',
+        sourceText: 'Scrap fell to 2%.',
+        contextId: 'article-1',
+      });
 
-    expect(result.totalScore).toBeLessThan(55);
-    expect(result.warnings.some((w) => w.startsWith('Remove AI cliché'))).toBe(
-      true,
-    );
-    expect(service.needsPolish(result)).toBe(true);
+      expect(reviews).toEqual([
+        expect.objectContaining({
+          usefulness: 2,
+          comment: 'Cut the first line.',
+        }),
+        expect.objectContaining({ usefulness: 4 }),
+      ]);
+      expect(llm.generateStructured).toHaveBeenCalledTimes(1);
+      const [prompt, , options] = llm.generateStructured.mock.calls[0];
+      expect(prompt).toContain('Topic of these posts: Six Sigma.');
+      expect(prompt).toContain('<source>\nScrap fell to 2%.\n</source>');
+      expect(prompt).toContain('Post 1\n<post>\nPost A\n</post>');
+      expect(prompt).toContain('Post 2\n<post>\nPost B\n</post>');
+      expect(options).toEqual({ task: 'critic', temperature: 0.1 });
+      expect(observability.trackRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runType: 'post-review',
+          promptVersion: 'v1',
+          contextId: 'article-1',
+        }),
+        expect.any(Function),
+      );
+    });
+
+    it('keeps scores on the 1 to 5 scale and leaves a missed post unscored', async () => {
+      llm.generateStructured.mockResolvedValue({
+        reviews: [{ ...review(1, 3), usefulness: 9, voice: 0, fit: 3.6 }],
+      });
+
+      const reviews = await service.reviewPosts(['A', 'B'], {
+        topicKey: 'SIX_SIGMA',
+      });
+
+      expect(reviews[0]).toMatchObject({ usefulness: 5, voice: 1, fit: 4 });
+      expect(reviews[1]).toBeNull();
+    });
+
+    it('spends no call when there is nothing to score', async () => {
+      await expect(
+        service.reviewPosts([], { topicKey: 'SIX_SIGMA' }),
+      ).resolves.toEqual([]);
+      expect(llm.generateStructured).not.toHaveBeenCalled();
+    });
   });
 
-  it('flags a follow request, which the Company Page does not need', () => {
-    const strong = service.score(STRONG_POST);
-    const withFollow = STRONG_POST.replace(
-      '#Industry40',
-      'Follow IGNOVA CONSULTING for more shop-floor playbooks.\n\n#Industry40',
-    );
+  describe('reviewDraftText', () => {
+    it('stores the result on the saved version with the same text', async () => {
+      llm.generateStructured.mockResolvedValue({ reviews: [review(1, 3)] });
 
-    const result = service.score(withFollow);
+      const quality = await service.reviewDraftText(draft(), 'First version');
 
-    expect(result.ctaAndFormatScore).toBe(strong.ctaAndFormatScore - 4);
-    expect(result.warnings.some((w) => w.startsWith('Remove the follow'))).toBe(
-      true,
-    );
-    expect(service.needsPolish(result)).toBe(true);
+      expect(quality.review).toMatchObject({ usefulness: 3 });
+      expect(repository.saveQuality).toHaveBeenCalledWith('v1', quality);
+    });
+
+    it('scores unsaved text without storing anything', async () => {
+      llm.generateStructured.mockResolvedValue({ reviews: [review(1, 3)] });
+
+      await service.reviewDraftText(draft(), 'An edit in progress');
+
+      expect(repository.saveQuality).not.toHaveBeenCalled();
+    });
+
+    it('fails rather than showing a made-up score', async () => {
+      llm.generateStructured.mockResolvedValue({ reviews: [] });
+      await expect(
+        service.reviewDraftText(draft(), 'First version'),
+      ).rejects.toThrow('returned no score');
+
+      llm.generateStructured.mockRejectedValue(new Error('quota exceeded'));
+      await expect(
+        service.reviewDraftText(draft(), 'First version'),
+      ).rejects.toThrow('quota exceeded');
+      expect(repository.saveQuality).not.toHaveBeenCalled();
+    });
   });
 
-  it('does not treat a discussion prompt as a follow request', () => {
-    const withPrompt = STRONG_POST.replace(
-      'Where did your last IIoT rollout stall?',
-      'Share where your last IIoT rollout stalled. What did you change?',
-    );
+  it('checks edits against the saved source and other posts, not its own opening', async () => {
+    variety.recentOpenings.mockResolvedValue(['Scrap fell to a record low.']);
 
-    expect(service.score(withPrompt).warnings).toEqual([]);
-  });
+    const issues = await service.check(draft(), 'Scrap fell to 9%.');
 
-  it('flags markdown that LinkedIn would show as raw symbols', () => {
-    const withMarkdown = STRONG_POST.replace(
-      'The common mistake:',
-      '**The common mistake:**',
-    );
-
-    const result = service.score(withMarkdown);
-
-    expect(result.warnings.some((w) => w.startsWith('Remove markdown'))).toBe(
-      true,
-    );
-    expect(service.needsPolish(result)).toBe(true);
-  });
-
-  it('flags copied prompt instruction labels and takeaway-as-question lines for polish', () => {
-    const leakedPost = `Industrial IoT tools are expanding across factories.\n\n• What happened or what is at stake: Plant heads are reviewing OEE platforms.\n\nTakeaway: How are you reviewing software choices?\n\n#IIoT #SmartFactory #Industry40`;
-
-    const result = service.score(leakedPost);
-
+    expect(variety.recentOpenings).toHaveBeenCalledWith('draft-1');
     expect(
-      result.warnings.some((w) => w.startsWith('Remove copied prompt')),
-    ).toBe(true);
-    expect(result.warnings.some((w) => w.startsWith('Keep "Takeaway:"'))).toBe(
-      true,
-    );
-    expect(service.needsPolish(result)).toBe(true);
-  });
-
-  it('asks for a statement rather than a question as the first line', () => {
-    const questionHook = STRONG_POST.replace(
-      'Most IIoT pilots in Indian plants stall before they reach a second line.',
-      'Why do most IIoT pilots in Indian plants stall?',
-    );
-
-    expect(service.score(questionHook).warnings).toContain(
-      'Open with a fact or a point of view rather than a question.',
-    );
-  });
-
-  it('does not count a one-item-per-line list as a dense paragraph', () => {
-    const steps = Array.from(
-      { length: 6 },
-      (_, i) =>
-        `${i + 1}. Agree who owns step ${i + 1} on every shift and check it at the start of the shift.`,
-    ).join('\n');
-    const listPost = STRONG_POST.replace(/1\. Baseline[\s\S]*?act on\./, steps);
-
-    expect(steps.length).toBeGreaterThan(360);
-    expect(service.score(listPost).warnings).toEqual([]);
-  });
-
-  it('counts named methods as concrete detail, not only figures', () => {
-    const vague = service.score(
-      'Leaders should improve their plants and their teams.',
-    );
-    const named = service.score(
-      'Leaders should walk the Gemba and run a 5 Why on every repeat defect.',
-    );
-    const asksForDetail = (warnings: string[]) =>
-      warnings.some((w) => w.startsWith('Add one concrete detail'));
-
-    expect(asksForDetail(vague.warnings)).toBe(true);
-    expect(asksForDetail(named.warnings)).toBe(false);
-    expect(named.specificityScore).toBeGreaterThan(vague.specificityScore);
-  });
-
-  describe('number check against the source', () => {
-    const source = 'OEE was 58% and each die change took 45 minutes.';
-
-    it('passes numbers that appear in the source', () => {
-      expect(
-        service.score(STRONG_POST, { sourceText: source }).warnings,
-      ).toEqual([]);
-    });
-
-    it('flags figures that are not in the source', () => {
-      const post = STRONG_POST.replace(
-        'When OEE sits at 58%',
-        'When OEE sits at 58% and scrap costs ₹40 lakh a year',
-      );
-
-      const result = service.score(post, { sourceText: source });
-      const warning = result.warnings.find((w) =>
-        w.startsWith('Check these numbers'),
-      );
-
-      expect(warning).toContain('₹40 lakh');
-      expect(warning).not.toContain('58%');
-      expect(result.specificityScore).toBeLessThan(
-        service.score(STRONG_POST, { sourceText: source }).specificityScore,
-      );
-      expect(service.needsPolish(result)).toBe(true);
-    });
-
-    it('skips the check when there is no source text', () => {
-      expect(
-        service.score(STRONG_POST, { sourceText: '   ' }).warnings,
-      ).toEqual([]);
-    });
-  });
-
-  it.each(HOUSE_STYLE_EXAMPLES.map((example, i) => [i, example.content]))(
-    'house style example %i passes the quality gate without warnings',
-    (_index, content) => {
-      const result = service.score(content as string);
-
-      expect(result.warnings).toEqual([]);
-      expect(service.needsPolish(result)).toBe(false);
-    },
-  );
-});
-
-describe('extractCheckableNumbers', () => {
-  it('reads currencies, units and Indian number formats', () => {
-    const text =
-      'The group will invest ₹2,000 crore (US$ 1.2 billion) to add 1,00,000 units, cut scrap by 12 per cent and lift output 3x.';
-
-    expect(extractCheckableNumbers(text)).toEqual([
-      { label: '₹2,000 crore', value: '2000' },
-      { label: 'US$ 1.2 billion', value: '1.2' },
-      { label: '1,00,000', value: '100000' },
-      { label: '12 per cent', value: '12' },
-      { label: '3x', value: '3' },
+      issues.filter((i) => i.level === 'fix').map((i) => i.message),
+    ).toEqual([
+      'Not in the source, so check or remove: 9%.',
+      'Opens almost like another recent post. Start differently.',
     ]);
-  });
-
-  it('ignores years, small counts, hashtags and codes', () => {
-    const text =
-      'In 2026, 3 steps and 5S helped. FY2026 targets, Industry 4.0 and #Industry40 matter.';
-
-    expect(extractCheckableNumbers(text)).toEqual([]);
-  });
-});
-
-describe('findUnsupportedNumbers', () => {
-  it('matches numbers regardless of formatting', () => {
-    const post =
-      'Capex of ₹2,000 crore, 1,00,000 units a year and a 12% cut in scrap.';
-    const source =
-      'The company will spend Rs 2000 crore to reach 100,000 units; scrap fell 12 per cent.';
-
-    expect(findUnsupportedNumbers(post, source)).toEqual([]);
-  });
-
-  it('returns each unsupported figure once', () => {
-    const post =
-      'OEE rose from 58% to 72%. That 72% came with a ₹40 lakh saving.';
-    const source = 'OEE rose to 72% after the project.';
-
-    expect(findUnsupportedNumbers(post, source)).toEqual(['58%', '₹40 lakh']);
   });
 });

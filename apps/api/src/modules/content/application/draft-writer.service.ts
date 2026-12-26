@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ArticleTopic } from '@prisma/client';
 import { z } from 'zod';
-import { IGNOVA_TOPIC_KEYS, IgnovaTopicKey } from '@ignova/shared-types';
+import { IgnovaTopicKey, PostIssue, PostQuality } from '@ignova/shared-types';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
 import { TOPIC_WRITER_PROMPT_KEYS } from '../../prompts/infrastructure/prompt-registry';
 import {
@@ -13,6 +13,9 @@ import { LlmService } from '../../llm/llm.service';
 import { ObservabilityService } from '../../observability/observability.service';
 import { BrandVoiceService } from '../../brand-intelligence/application/brand-voice.service';
 import { FeedbackService } from '../../feedback/application/feedback.service';
+import { PostCheckContext, checkPost, countFixes } from '../domain/post-checks';
+import { cleanCoverHeadline } from '../domain/cover';
+import { resolveTopicKey } from '../domain/topics';
 import { DraftQualityService } from './draft-quality.service';
 import { StyleExamplesService } from './style-examples.service';
 import { PostVarietyService } from './post-variety.service';
@@ -27,6 +30,11 @@ export interface WriterMaterial {
   angle?: string;
   targetAudience?: string;
   groundedResearch?: string;
+  /**
+   * The publishers' own text, when the fields above include a model's summary
+   * of it. Facts in the posts are checked against this instead.
+   */
+  originalText?: string;
 }
 
 export interface WriteDraftsRequest {
@@ -42,7 +50,7 @@ export interface WriteDraftsRequest {
    * suit the source; unknown names fall back to the standard three.
    */
   formats?: readonly string[];
-  /** First lines of recent posts to avoid. Omit to use the topic's latest drafts. */
+  /** First lines of recent posts to avoid. Omit to use the latest drafts. */
   avoidOpenings?: string[];
   temperature?: number;
 }
@@ -52,38 +60,37 @@ export interface WrittenDrafts {
   promptKey: string;
   promptVersion: string;
   brandVoiceId?: string;
-  variants: Array<{ archetype: string; content: string }>;
-  /** Everything the posts were grounded on, for the number check when scoring. */
+  variants: WrittenPost[];
+  /** For the cover image. Missing when the writer's headline can't be used. */
+  coverHeadline?: string;
+  /** Why the writer turned the story down, when `variants` is empty. */
+  skipReason?: string;
+  /** Everything the posts were written from. Saved with the draft. */
   factText: string;
 }
 
-const POLISH_MIN_CHARS = 200;
-
-/** Falls back to Manufacturing in India for unknown or missing topics. */
-export function resolveTopicKey(value: unknown): IgnovaTopicKey {
-  const key = String(value || '').toUpperCase();
-  return (IGNOVA_TOPIC_KEYS as string[]).includes(key)
-    ? (key as IgnovaTopicKey)
-    : 'MANUFACTURING_IN_INDIA';
+export interface WrittenPost {
+  archetype: string;
+  content: string;
+  quality: PostQuality;
 }
 
-/** Most common valid topic in a group of articles (ties: first seen), if any. */
-export function dominantTopic(
-  topics: Array<string | null | undefined>,
-): IgnovaTopicKey | undefined {
-  const counts = new Map<IgnovaTopicKey, number>();
-  for (const topic of topics) {
-    if (topic && (IGNOVA_TOPIC_KEYS as string[]).includes(topic)) {
-      const key = topic as IgnovaTopicKey;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  }
-  let best: IgnovaTopicKey | undefined;
-  for (const [key, count] of counts) {
-    if (best === undefined || count > (counts.get(best) ?? 0)) best = key;
-  }
-  return best;
+interface CheckedPost {
+  archetype: string;
+  content: string;
+  issues: PostIssue[];
 }
+
+const POLISH_PROMPT_KEY = 'draft-polish';
+
+const polishedPostsSchema = z.object({
+  posts: z.array(
+    z.object({
+      post: z.number().describe('The number of the post'),
+      content: z.string().describe('The complete edited post'),
+    }),
+  ),
+});
 
 /** zod schema for the writer's JSON output, limited to the requested formats. */
 export function buildDraftsSchema(formats: readonly string[]) {
@@ -105,43 +112,33 @@ export function buildDraftsSchema(formats: readonly string[]) {
       .describe(
         `Exactly ${formats.length} posts, one per format, in this order: ${formats.join(', ')}`,
       ),
+    coverHeadline: z
+      .string()
+      .optional()
+      .describe('Headline for the cover image, at most 8 words'),
+    skipReason: z
+      .string()
+      .optional()
+      .describe('Only when no posts are returned: why the story does not fit'),
   });
 }
 
-/** Joins the material into one text block used to verify numbers in the posts. */
+/** The facts a post may use: what the numbers in it are checked against. */
 export function buildFactText(material: WriterMaterial): string {
+  if (material.originalText?.trim()) return material.originalText.trim();
   return [
     material.title,
     material.summary,
-    material.entities ? JSON.stringify(material.entities) : '',
     material.angle,
     material.groundedResearch,
     material.sourceText,
   ]
-    .filter((part) => typeof part === 'string' && part.trim())
+    .filter((part) => part?.trim())
     .join('\n\n');
 }
 
-function buildPolishPrompt(post: string, warnings: string[]): string {
-  return `Edit this LinkedIn post for IGNOVA CONSULTING to fix the issues below. Keep its format, structure, angle and every correct fact.
-
-Issues:
-${warnings.map((w) => `- ${w}`).join('\n')}
-
-Rules:
-- If a number is listed as not appearing in the source, remove it or replace it with qualitative wording. Do not add any new numbers, names or facts.
-- Keep the first two lines sharp and specific. Keep it between 900 and 1,600 characters, with short paragraphs separated by blank lines.
-- No markdown, no follow/like requests, no "Follow IGNOVA" line. Keep 3 to 5 hashtags on the last line.
-- Output only the edited post text.
-
-Post:
-<post>
-${post}
-</post>`;
-}
-
 /** Strips code fences and wrapper tags a model sometimes adds around plain text. */
-function cleanModelText(text: string): string {
+export function cleanModelText(text: string): string {
   return (text || '')
     .replace(/^```[a-z]*\s*/i, '')
     .replace(/```\s*$/, '')
@@ -149,11 +146,17 @@ function cleanModelText(text: string): string {
     .trim();
 }
 
+/** Fewer serious problems wins; then fewer problems of any kind. */
+function isCleaner(after: PostIssue[], before: PostIssue[]): boolean {
+  const difference = countFixes(before) - countFixes(after);
+  return difference > 0 || (difference === 0 && after.length < before.length);
+}
+
 /**
  * Writes LinkedIn drafts for one IGNOVA topic. Every generator (articles,
  * clusters, trends, playbooks, custom briefs) goes through here, so they all
  * get the same per-topic prompt, brand voice, editor feedback, style
- * references and quality polish.
+ * references, format check and AI review.
  */
 @Injectable()
 export class DraftWriterService {
@@ -185,7 +188,7 @@ export class DraftWriterService {
         request.formats?.length
           ? undefined
           : this.variety.chooseFormats(topic, request.sourceKind),
-        request.avoidOpenings ?? this.variety.recentOpenings(topic),
+        request.avoidOpenings ?? this.variety.recentOpenings(),
       ]);
     const formats = this.resolveFormats(
       request.formats?.length ? request.formats : rotated,
@@ -218,19 +221,32 @@ export class DraftWriterService {
     );
 
     const factText = buildFactText(request.material);
-    const variants = (result.variants || []).filter((v) => v.content?.trim());
-    const polished = await this.polishWeakVariants(
-      variants,
-      factText,
-      request.contextId,
-    );
+    const context = { sourceText: factText, recentOpenings: avoidOpenings };
+    const checked = (result.variants || [])
+      .filter((v) => v.content?.trim())
+      .map((v) => ({ ...v, issues: checkPost(v.content, context) }));
+    const polished = await this.polish(checked, context, request.contextId);
+    const reviews = await this.review(polished, {
+      topicKey,
+      sourceText: factText,
+      contextId: request.contextId,
+    });
 
     return {
       topicKey,
       promptKey,
       promptVersion: promptVersion.version,
       brandVoiceId: brandVoice?.id,
-      variants: polished,
+      variants: polished.map(({ archetype, content, issues }, i) => ({
+        archetype,
+        content,
+        quality: { issues, review: reviews[i] ?? null },
+      })),
+      coverHeadline: cleanCoverHeadline(result.coverHeadline, factText),
+      skipReason:
+        polished.length === 0
+          ? result.skipReason?.trim() || undefined
+          : undefined,
       factText,
     };
   }
@@ -241,47 +257,70 @@ export class DraftWriterService {
   }
 
   /**
-   * One automatic edit pass for variants that score below 70 or contain
-   * numbers missing from the source, AI clichés, follow requests or markdown.
-   * The edit is kept only if it scores at least as well as the original.
+   * One edit pass, in a single call, over the posts the format check found
+   * problems in. An edit is kept only if it leaves fewer problems.
    */
-  private async polishWeakVariants(
-    variants: Array<{ archetype: string; content: string }>,
-    factText: string,
+  private async polish(
+    posts: CheckedPost[],
+    context: PostCheckContext,
     contextId?: string,
-  ): Promise<Array<{ archetype: string; content: string }>> {
-    const model = process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash';
+  ): Promise<CheckedPost[]> {
+    const flagged = posts.filter((post) => post.issues.length > 0);
+    if (flagged.length === 0) return posts;
 
-    return Promise.all(
-      variants.map(async (variant) => {
-        const before = this.qualityService.score(variant.content, {
-          sourceText: factText,
-        });
-        if (!this.qualityService.needsPolish(before)) return variant;
+    try {
+      const prompt = this.promptService.getActive(POLISH_PROMPT_KEY);
+      const { posts: edits } = await this.observability.trackRun(
+        {
+          runType: POLISH_PROMPT_KEY,
+          promptKey: POLISH_PROMPT_KEY,
+          promptVersion: prompt.version,
+          model: process.env.GEMINI_MODEL_SMART || 'gemini-3.5-flash',
+          contextId,
+        },
+        () =>
+          this.llm.generateStructured(
+            this.promptService.render(prompt, {
+              posts: flagged.map(({ content, issues }) => ({
+                content,
+                issues: issues.map((issue) => issue.message),
+              })),
+            }),
+            polishedPostsSchema,
+            { task: 'writer', temperature: 0.3 },
+          ),
+      );
 
-        try {
-          const edited = await this.observability.trackRun(
-            { runType: 'draft-polish', model, contextId },
-            () =>
-              this.llm.generateText(
-                buildPolishPrompt(variant.content, before.warnings),
-                { task: 'writer', temperature: 0.3 },
-              ),
-          );
-          const text = cleanModelText(edited);
-          if (text.length < POLISH_MIN_CHARS) return variant;
+      return posts.map((post) => {
+        const number = flagged.indexOf(post) + 1;
+        const edit = edits.find((e) => number > 0 && e.post === number);
+        const content = cleanModelText(edit?.content ?? '');
+        // A model that drops half the post would also drop its problems.
+        if (content.length < post.content.length / 2) return post;
+        const issues = checkPost(content, context);
+        return isCleaner(issues, post.issues)
+          ? { ...post, content, issues }
+          : post;
+      });
+    } catch (err: any) {
+      this.logger.warn(`Polish pass skipped: ${err.message}`);
+      return posts;
+    }
+  }
 
-          const after = this.qualityService.score(text, {
-            sourceText: factText,
-          });
-          return after.totalScore >= before.totalScore
-            ? { ...variant, content: text }
-            : variant;
-        } catch (err: any) {
-          this.logger.warn(`Polish pass skipped: ${err.message}`);
-          return variant;
-        }
-      }),
-    );
+  /** A failed review leaves the posts unscored; it never blocks the draft. */
+  private async review(
+    posts: CheckedPost[],
+    request: Parameters<DraftQualityService['reviewPosts']>[1],
+  ): ReturnType<DraftQualityService['reviewPosts']> {
+    try {
+      return await this.qualityService.reviewPosts(
+        posts.map((post) => post.content),
+        request,
+      );
+    } catch (err: any) {
+      this.logger.warn(`AI review skipped: ${err.message}`);
+      return [];
+    }
   }
 }

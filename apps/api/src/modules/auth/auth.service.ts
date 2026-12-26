@@ -1,9 +1,27 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import * as bcrypt from 'bcrypt';
 import { ConfigService } from '@nestjs/config';
 import { TokenEncryptionService } from '../../common/encryption/token-encryption.service';
+
+/** Who a token is issued to. */
+export interface TokenUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+export interface AuthTokens {
+  /** Sent with every API call; valid for minutes. */
+  accessToken: string;
+  /** Buys a new pair of tokens; valid for days. The web server keeps it, never the browser. */
+  refreshToken: string;
+}
 
 @Injectable()
 export class AuthService {
@@ -28,36 +46,36 @@ export class AuthService {
     return null;
   }
 
-  async login(user: any) {
-    const payload = { sub: user.id, email: user.email, role: user.role };
-
-    // Generate access token
-    const accessToken = this.jwtService.sign(payload);
-
-    // Generate refresh token manually since we need different secret/expiry
-    const refreshToken = this.jwtService.sign(payload, {
-      secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
-      expiresIn: this.configService.get<string>(
-        'JWT_REFRESH_EXPIRES_IN',
-        '7d',
-      ) as any,
-    });
-
-    // Update last login
+  async login(user: TokenUser): Promise<AuthTokens> {
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
+    return this.issueTokens(user);
+  }
 
+  issueTokens({ id, email, role }: TokenUser): AuthTokens {
+    const payload = { sub: id, email, role };
     return {
-      accessToken,
-      refreshToken,
+      accessToken: this.jwtService.sign(payload),
+      refreshToken: this.jwtService.sign(payload, {
+        secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
+        expiresIn: this.configService.get<string>(
+          'JWT_REFRESH_EXPIRES_IN',
+          '7d',
+        ) as any,
+      }),
     };
   }
 
-  async refreshAccessToken(user: any) {
-    const payload = { sub: user.id, email: user.email, role: user.role };
-    return this.jwtService.sign(payload);
+  /** Read at every renewal, so a switched-off account or a new role takes effect within minutes. */
+  async findActiveUser(id: string): Promise<TokenUser> {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, email: true, role: true, isActive: true },
+    });
+    if (!user?.isActive) throw new UnauthorizedException('Account disabled');
+    return user;
   }
 
   async linkOAuthAccount(

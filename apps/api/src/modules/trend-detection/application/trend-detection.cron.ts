@@ -3,6 +3,8 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { TrendDetectionService } from './trend-detection.service';
+import { usesExternalCron } from '../../../common/utils/runtime-mode';
+import { JobRunService } from '../../job-runs/application/job-run.service';
 
 @Injectable()
 export class TrendDetectionCron {
@@ -12,12 +14,13 @@ export class TrendDetectionCron {
     private readonly prisma: PrismaService,
     private readonly trendService: TrendDetectionService,
     private readonly configService: ConfigService,
+    private readonly jobRuns: JobRunService,
   ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async scheduledTrends() {
-    if (this.configService.get<string>('USE_EXTERNAL_CRON') === 'true') return;
-    await this.handleCron();
+    if (usesExternalCron(this.configService)) return;
+    await this.jobRuns.run('trends', 'SCHEDULED', () => this.handleCron());
   }
 
   async handleCron(): Promise<{ status: string }> {
@@ -31,16 +34,8 @@ export class TrendDetectionCron {
       return { status: 'disabled' };
     }
 
-    try {
-      await this.trendService.detectTrends(7);
-      this.logger.log('Trend detection completed.');
-      return { status: 'completed' };
-    } catch (error: any) {
-      this.logger.error(
-        `Error during trend detection: ${error.message}`,
-        error.stack,
-      );
-      return { status: 'error' };
-    }
+    await this.trendService.detectTrends(7);
+    this.logger.log('Trend detection completed.');
+    return { status: 'completed' };
   }
 }

@@ -37,8 +37,12 @@ import {
   IGNOVA_TOPICS,
   IGNOVA_TOPIC_KEYS,
   IgnovaTopicKey,
+  readPostQuality,
+  reviewScore,
 } from "@ignova/shared-types";
+import { scoreColor } from "@/components/post-quality-panel";
 import {
+  AlertTriangle,
   FileText,
   Clock,
   ArrowRight,
@@ -107,7 +111,8 @@ interface DraftPreview {
     id: string;
     content: string;
     generatedBy: string;
-    qualityScore?: number;
+    /** Read it with `readPostQuality`: old versions hold another format. */
+    scoreBreakdown?: unknown;
   }>;
 }
 
@@ -210,12 +215,11 @@ export default function ContentQueuePage() {
         notes: customNotes.trim() || undefined,
       });
       const created = res.data || res;
-      toast.success("Generated 3 scored Ignova LinkedIn variants!");
+      toast.success("Your drafts are ready.");
       setIsCustomOpen(false);
       router.push(`/dashboard/content/${created.id}`);
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to generate custom post.");
+      toast.error(getApiErrorMessage(err, "Failed to generate custom post."));
     } finally {
       setIsGeneratingCustom(false);
     }
@@ -251,9 +255,9 @@ export default function ContentQueuePage() {
                     Generate Custom Ignova LinkedIn Post
                   </DialogTitle>
                   <DialogDescription className="text-slate-600 dark:text-slate-400">
-                    Paste a factory case study, URL, or Lean/Six
-                    Sigma/Leadership idea to generate 3 scored LinkedIn
-                    variants.
+                    Paste a link, a case or an idea. You get up to three posts
+                    in different formats, written from what you give here and
+                    reviewed by AI.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -265,7 +269,7 @@ export default function ContentQueuePage() {
                     <Input
                       value={customTitle}
                       onChange={(e) => setCustomTitle(e.target.value)}
-                      placeholder="e.g. Why 70% of IIoT Pilots Die After 1 Production Line"
+                      placeholder="e.g. What a tool-change board does for changeover time"
                       className="mt-1 bg-white border-slate-300 text-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-white"
                     />
                   </div>
@@ -311,7 +315,7 @@ export default function ContentQueuePage() {
                       value={customNotes}
                       onChange={(e) => setCustomNotes(e.target.value)}
                       rows={4}
-                      placeholder="Add metrics (OEE %, changeover minutes, scrap savings) or key consulting takeaways..."
+                      placeholder="Add real figures and what happened. The posts use only numbers found here or in the article."
                       className="mt-1 w-full rounded-md border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-500"
                     />
                   </div>
@@ -333,9 +337,7 @@ export default function ContentQueuePage() {
                     {isGeneratingCustom && (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     )}
-                    {isGeneratingCustom
-                      ? "Generating 3 Variants..."
-                      : "Generate Drafts"}
+                    {isGeneratingCustom ? "Writing..." : "Generate Drafts"}
                   </Button>
                 </div>
               </form>
@@ -442,7 +444,11 @@ export default function ContentQueuePage() {
                   draft.versions.find(
                     (v) => v.id === draft.selectedVersionId,
                   ) || draft.versions[0];
-                const qualityScore = chosenVersion?.qualityScore;
+                const quality = readPostQuality(chosenVersion?.scoreBreakdown);
+                const score = quality?.review && reviewScore(quality.review);
+                const fixCount =
+                  quality?.issues.filter((issue) => issue.level === "fix")
+                    .length ?? 0;
                 const topicKey =
                   draft.topicKey || draft.article?.topic || undefined;
                 const topicLabel = topicKey
@@ -479,17 +485,21 @@ export default function ContentQueuePage() {
                           "Ignova LinkedIn Draft"}
                       </CardTitle>
                       <div className="flex items-center gap-1 shrink-0 ml-2">
-                        {typeof qualityScore === "number" && (
+                        {fixCount > 0 && (
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                              qualityScore >= 85
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30"
-                                : qualityScore >= 70
-                                  ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-400 dark:border-amber-500/30"
-                                  : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30"
-                            }`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30"
+                            title="Problems to fix before publishing"
                           >
-                            {Math.round(qualityScore)}/100
+                            <AlertTriangle className="w-3 h-3" />
+                            {fixCount} to fix
+                          </span>
+                        )}
+                        {score && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900 ${scoreColor(score)}`}
+                            title="AI review: a second opinion, not a measurement"
+                          >
+                            AI {score}
                           </span>
                         )}
                         {statusFilter === "DRAFT" && (

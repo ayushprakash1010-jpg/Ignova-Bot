@@ -130,24 +130,40 @@ export class SourceRepository {
     });
   }
 
+  /** When each source was last tried, whether or not the crawl worked. */
+  async findLastCrawlAttempts(sourceIds: string[]): Promise<Map<string, Date>> {
+    const rows = await this.prisma.sourceCrawlHistory.groupBy({
+      by: ['sourceId'],
+      where: { sourceId: { in: sourceIds } },
+      _max: { startedAt: true },
+    });
+    return new Map(
+      rows.flatMap((row) =>
+        row._max.startedAt ? [[row.sourceId, row._max.startedAt] as const] : [],
+      ),
+    );
+  }
+
   async recordCrawlHistory(data: {
     sourceId: string;
     articlesFound: number;
     articlesNew: number;
     articlesDedup: number;
     errors: number;
-    durationMs: number;
-    trigger: 'SCHEDULED' | 'MANUAL';
+    startedAt: Date;
+    trigger: string;
   }): Promise<void> {
+    const completedAt = new Date();
     await this.prisma.sourceCrawlHistory.create({
       data: {
         sourceId: data.sourceId,
-        completedAt: new Date(),
+        startedAt: data.startedAt,
+        completedAt,
         articlesFound: data.articlesFound,
         articlesNew: data.articlesNew,
         articlesDedup: data.articlesDedup,
         errors: data.errors,
-        durationMs: data.durationMs,
+        durationMs: completedAt.getTime() - data.startedAt.getTime(),
         trigger: data.trigger,
       },
     });

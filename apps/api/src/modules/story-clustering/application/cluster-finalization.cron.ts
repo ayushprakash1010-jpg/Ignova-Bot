@@ -8,6 +8,8 @@ import { ObservabilityService } from '../../observability/observability.service'
 import { LlmService } from '../../llm/llm.service';
 import { DomainEvents } from '@ignova/shared-types';
 import { z } from 'zod';
+import { usesExternalCron } from '../../../common/utils/runtime-mode';
+import { JobRunService } from '../../job-runs/application/job-run.service';
 
 const clusterSynthesisSchema = z.object({
   theme: z
@@ -31,15 +33,23 @@ export class ClusterFinalizationCron {
     private readonly llm: LlmService,
     private readonly eventEmitter: EventEmitter2,
     private readonly configService: ConfigService,
+    private readonly jobRuns: JobRunService,
   ) {}
 
   @Cron(CronExpression.EVERY_30_MINUTES)
   async scheduledFinalize() {
-    if (this.configService.get<string>('USE_EXTERNAL_CRON') === 'true') return;
-    await this.finalizeClusters();
+    if (usesExternalCron(this.configService)) return;
+    await this.jobRuns.run(
+      'clusters',
+      'SCHEDULED',
+      () => this.finalizeClusters(),
+      {
+        isIdle: ({ finalized }) => finalized === 0,
+      },
+    );
   }
 
-  async finalizeClusters(): Promise<{ finalized: number }> {
+  async finalizeClusters(): Promise<{ finalized: number; errors: string[] }> {
     this.logger.log('Running cluster finalization job...');
 
     const [windowSetting, minArticlesSetting] = await Promise.all([
@@ -59,6 +69,7 @@ export class ClusterFinalizationCron {
       await this.repository.findFormingClustersReadyToFinalize(windowHours);
 
     let finalized = 0;
+    const errors: string[] = [];
     for (const cluster of formingClusters) {
       try {
         const relevantArticles = cluster.articles.filter(
@@ -114,9 +125,10 @@ export class ClusterFinalizationCron {
           `Failed to finalize cluster ${cluster.id}: ${err.message}`,
           err.stack,
         );
+        errors.push(err.message);
       }
     }
 
-    return { finalized };
+    return { finalized, errors };
   }
 }

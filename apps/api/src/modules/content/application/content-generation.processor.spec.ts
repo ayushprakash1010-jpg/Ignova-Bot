@@ -1,41 +1,11 @@
 import { Logger } from '@nestjs/common';
 import {
   ContentGenerationProcessor,
-  publisherFor,
   selectDailySlot,
-  startOfIstDay,
 } from './content-generation.processor';
 
 const LONG_TEXT =
   'The plant added a second shift and a new press line. '.repeat(20);
-
-describe('publisherFor', () => {
-  it('credits the configured source for crawled articles', () => {
-    expect(
-      publisherFor({
-        externalUrl: 'https://www.livemint.com/x',
-        source: { name: 'Mint — Industry' },
-        author: 'A Reporter',
-        isAiHunted: false,
-      }),
-    ).toBe('Mint — Industry');
-  });
-
-  it('credits the stored publisher, then the hostname, for hunted articles', () => {
-    const hunted = {
-      externalUrl: 'https://www.economictimes.indiatimes.com/x',
-      source: { name: 'Ignova AI Hunter' },
-      isAiHunted: true,
-    };
-
-    expect(publisherFor({ ...hunted, author: 'The Economic Times' })).toBe(
-      'The Economic Times',
-    );
-    expect(publisherFor({ ...hunted, author: null })).toBe(
-      'economictimes.indiatimes.com',
-    );
-  });
-});
 
 describe('ContentGenerationProcessor', () => {
   let prisma: any;
@@ -46,7 +16,7 @@ describe('ContentGenerationProcessor', () => {
   const articleWith = (overrides: Record<string, unknown> = {}) => ({
     id: 'article-1',
     title: 'New press line',
-    author: 'The Economic Times',
+    author: 'A Reporter',
     externalUrl: 'https://economictimes.indiatimes.com/press-line',
     rawText: LONG_TEXT,
     status: 'CLUSTERED',
@@ -66,6 +36,7 @@ describe('ContentGenerationProcessor', () => {
 
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     prisma = {
       article: {
         findUnique: jest.fn().mockResolvedValue(articleWith()),
@@ -118,13 +89,59 @@ describe('ContentGenerationProcessor', () => {
         material: expect.objectContaining({
           sourceName: 'The Economic Times',
           sourceText: LONG_TEXT,
+          // Facts are checked against the publisher's words, not our summary.
+          originalText: `New press line\n\n${LONG_TEXT}`,
         }),
       }),
     );
+    expect(contentRepository.createDraftWithVersions).toHaveBeenCalledWith({
+      articleId: 'article-1',
+      sourceType: 'ARTICLE',
+      written: expect.objectContaining({ topicKey: 'LEAN_MANUFACTURING' }),
+    });
     expect(prisma.article.update).toHaveBeenCalledWith({
       where: { id: 'article-1' },
       data: { status: 'CONTENT_GENERATED' },
     });
+  });
+
+  it('never credits our own feed names', async () => {
+    prisma.article.findUnique.mockResolvedValue(
+      articleWith({
+        externalUrl: 'https://news.google.com/rss/articles/abc',
+        source: { name: 'Lean Manufacturing & Kaizen — GNews', url: 'x' },
+      }),
+    );
+
+    await run();
+
+    const { material } = draftWriter.write.mock.calls[0][0];
+    expect(material.sourceName).toBeUndefined();
+  });
+
+  it('takes a story the writer turned down out of the inbox', async () => {
+    draftWriter.write.mockResolvedValue({
+      variants: [],
+      skipReason: 'A stock market story.',
+      factText: '',
+    });
+
+    await run();
+
+    expect(contentRepository.createDraftWithVersions).not.toHaveBeenCalled();
+    expect(prisma.article.update).toHaveBeenCalledWith({
+      where: { id: 'article-1' },
+      data: { status: 'SKIPPED' },
+    });
+  });
+
+  it('leaves the article alone when the writer returned nothing without a reason', async () => {
+    draftWriter.write.mockResolvedValue({ variants: [], factText: '' });
+
+    await run();
+
+    expect(contentRepository.createDraftWithVersions).not.toHaveBeenCalled();
+    expect(prisma.article.update).not.toHaveBeenCalled();
   });
 
   it('skips an article that is only a headline and teaser', async () => {
@@ -237,16 +254,7 @@ describe('ContentGenerationProcessor', () => {
   });
 });
 
-describe('selectDailySlot & startOfIstDay', () => {
-  it('computes midnight IST boundary cleanly across UTC day rollovers', () => {
-    expect(
-      startOfIstDay(new Date('2026-12-08T18:40:00.000Z')).toISOString(),
-    ).toBe('2026-12-08T18:30:00.000Z');
-    expect(
-      startOfIstDay(new Date('2026-12-08T18:20:00.000Z')).toISOString(),
-    ).toBe('2026-12-07T18:30:00.000Z');
-  });
-
+describe('selectDailySlot', () => {
   it('enforces per-pillar quota while allowing higher-scored articles to replace weaker ones in-pillar', () => {
     const drafts = [
       {

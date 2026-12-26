@@ -31,14 +31,15 @@ jobs:
     - name: Install dependencies
       run: pnpm install
 
+    # First, because it generates the Prisma client that the other steps need.
+    - name: Build
+      run: pnpm turbo run build
+
     - name: Typecheck
       run: pnpm turbo run type-check
 
     - name: Lint
       run: pnpm turbo run lint
-
-    - name: Build
-      run: pnpm turbo run build
 
     - name: Run Tests
       run: pnpm turbo run test

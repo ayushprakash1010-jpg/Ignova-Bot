@@ -207,7 +207,7 @@ export function LinkedInPostPreview({
                     : imageUrl
                 }
                 alt="Post graphic"
-                className={`w-full object-cover max-h-[540px] transition-opacity duration-300 ${
+                className={`w-full transition-opacity duration-300 ${
                   imageLoading ? "opacity-0" : "opacity-100"
                 }`}
                 onLoad={() => {

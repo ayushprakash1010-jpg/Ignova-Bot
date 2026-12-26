@@ -7,6 +7,7 @@ import { PromptService } from '../../prompts/infrastructure/prompt.service';
 import { ObservabilityService } from '../../observability/observability.service';
 import { LlmService } from '../../llm/llm.service';
 import { DomainEvents, IGNOVA_TOPIC_KEYS } from '@ignova/shared-types';
+import { buildCoverUrl, webBaseUrl } from '../../../common/utils/cover-url';
 import { sanitizeForPrompt } from '../../../common/utils/prompt-sanitizer';
 import { QUEUES } from '../../../infrastructure/queue/queue.constants';
 import { ArticleTopic } from '@prisma/client';
@@ -16,7 +17,7 @@ const analysisSchema = z.object({
   summary: z
     .string()
     .describe(
-      'Rich 2-3 paragraph breakdown covering core industrial announcement/case, operational metrics, and shop-floor-to-boardroom implications.',
+      'Two short paragraphs: what happened, then what it means for someone running a plant',
     ),
   sentiment: z
     .enum(['POSITIVE', 'NEGATIVE', 'NEUTRAL'])
@@ -53,46 +54,6 @@ const analysisSchema = z.object({
     .min(1)
     .max(10)
     .describe('Operational & leadership relevance score from 1 to 10'),
-  headline: z
-    .object({
-      h1: z.string().describe('Short 1-3 word punchy subject'),
-      h2: z.string().describe('Short 2-5 word operational outcome'),
-    })
-    .optional(),
-  infographic: z
-    .object({
-      categoryTag: z.string(),
-      headlinePart1: z.string(),
-      headlinePart2: z.string(),
-      subtitle: z.string(),
-      stat1: z.object({
-        label: z.string(),
-        value: z.string(),
-        note: z.string(),
-      }),
-      stat2: z.object({
-        label: z.string(),
-        value: z.string(),
-        note: z.string(),
-      }),
-      shiftTitle: z.string(),
-      pillars: z.array(
-        z.object({
-          title: z.string(),
-          subtitle: z.string().optional(),
-        }),
-      ),
-      quoteTakeaway: z.string(),
-      impactItems: z.array(
-        z.object({
-          title: z.string(),
-          desc: z.string(),
-        }),
-      ),
-      ctaTitle: z.string(),
-      ctaQuestion: z.string(),
-    })
-    .optional(),
 });
 
 @Injectable()
@@ -140,7 +101,6 @@ export class AnalysisProcessor extends WorkerHost {
         title: safeTitle,
         articleText: safeText,
         trustScore: article.source.trustScore,
-        taxonomy: IGNOVA_TOPIC_KEYS.join(', '),
       });
 
       const analysisResult = await this.observability.trackRun(
@@ -170,7 +130,6 @@ export class AnalysisProcessor extends WorkerHost {
           sentiment: analysisResult.sentiment,
           eventCategory: analysisResult.eventCategory,
           entities: analysisResult.entities as any,
-          infographicJson: (analysisResult.infographic as any) ?? undefined,
           impactScore: storedImpactScore,
           promptKey: 'article-analysis',
           promptVersion: promptVersion.version,
@@ -182,7 +141,6 @@ export class AnalysisProcessor extends WorkerHost {
           sentiment: analysisResult.sentiment,
           eventCategory: analysisResult.eventCategory,
           entities: analysisResult.entities as any,
-          infographicJson: (analysisResult.infographic as any) ?? undefined,
           impactScore: storedImpactScore,
           promptKey: 'article-analysis',
           promptVersion: promptVersion.version,
@@ -208,21 +166,12 @@ export class AnalysisProcessor extends WorkerHost {
         updateData.topic = analysisResult.eventCategory as ArticleTopic;
       }
 
-      if (
-        analysisResult.headline?.h1 &&
-        analysisResult.headline?.h2 &&
-        article.imageUrl &&
-        article.imageUrl.includes('/api/og')
-      ) {
-        try {
-          const ogUrl = new URL(article.imageUrl);
-          ogUrl.searchParams.set('h1', analysisResult.headline.h1);
-          ogUrl.searchParams.set('h2', analysisResult.headline.h2);
-          if (analysisResult.eventCategory) {
-            ogUrl.searchParams.set('topic', analysisResult.eventCategory);
-          }
-          updateData.imageUrl = ogUrl.toString();
-        } catch {}
+      // The cover's photo follows the topic.
+      if (updateData.topic && article.imageUrl?.includes('/api/og')) {
+        updateData.imageUrl = buildCoverUrl(webBaseUrl(), {
+          title: article.title,
+          topic: updateData.topic,
+        });
       }
 
       await this.prisma.article.update({

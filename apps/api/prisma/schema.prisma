@@ -92,10 +92,11 @@ model Source {
   errorCount       Int                  @default(0) @map("error_count")
   lastError        String?              @map("last_error")
   tags             String[]             @default([])
-  trustScore       Float                @default(0.5) @map("trust_score")
-  authorityScore   Float                @default(0.5) @map("authority_score")
+  /// Trust, authority and composite run from 0 to 10; 5 means not rated yet.
+  trustScore       Float                @default(5) @map("trust_score")
+  authorityScore   Float                @default(5) @map("authority_score")
   freshnessScore   Float                @default(1.0) @map("freshness_score")
-  compositeScore   Float                @default(0.6) @map("composite_score")
+  compositeScore   Float                @default(5) @map("composite_score")
   robotsTxtChecked Boolean              @default(false) @map("robots_txt_checked")
   robotsTxtAllowed Boolean              @default(true) @map("robots_txt_allowed")
   createdBy        String?              @map("created_by") @db.Uuid
@@ -132,6 +133,8 @@ model Article {
   externalUrl   String           @map("external_url")
   title         String
   author        String?
+  /// Who published it, as readers know them. Posts credit this in their "Source:" line.
+  publisher     String?          @db.VarChar(255)
   publishedAt   DateTime?        @map("published_at") @db.Timestamptz(6)
   rawText       String?          @map("raw_text")
   contentHash   String           @unique @map("content_hash") @db.VarChar(64)
@@ -241,6 +244,10 @@ model ContentDraft {
   trendId           String?           @map("trend_id") @db.Uuid
   customImageUrl    String?           @map("custom_image_url")
   carouselPdfUrl    String?           @map("carousel_pdf_url")
+  // Facts the writer was given, kept so later edits and rewrites can be checked against them.
+  sourceNotes       String?           @map("source_notes")
+  // Short headline for the cover image, written with the posts.
+  coverHeadline     String?           @map("cover_headline") @db.VarChar(160)
   article           Article?          @relation(fields: [articleId], references: [id], onDelete: Cascade)
   topic             ContentTopic?     @relation(fields: [topicId], references: [id], onDelete: Cascade)
   brandVoice        BrandVoice?       @relation(fields: [brandVoiceId], references: [id])
@@ -349,6 +356,10 @@ model ScheduledPost {
   // "personal" = LinkedIn personal profile, "buffer" = company page via webhook
   publishingChannel String         @default("personal") @map("publishing_channel") @db.VarChar(50)
   mediaType         String?        @map("media_type") @db.VarChar(30)
+  // Set when a publisher run claims the post. A claim is never retried automatically.
+  publishStartedAt  DateTime?      @map("publish_started_at") @db.Timestamptz(6)
+  // true: the LinkedIn post id came back. false: Make.com only said "Accepted". null: not sent, or sent before this was tracked.
+  publishConfirmed  Boolean?       @map("publish_confirmed")
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   draft             ContentDraft   @relation(fields: [draftId], references: [id], onDelete: Cascade)
@@ -375,6 +386,20 @@ model PlaybookSubtopic {
   @@map("playbook_subtopics")
 }
 
+/// One row per run of a scheduled job, so a missed or failed run can be seen in the app.
+model JobRun {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job        String    @db.VarChar(50)
+  trigger    String    @db.VarChar(20)
+  status     String    @db.VarChar(20)
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  error      String?
+  result     Json?
+
+  @@index([job, startedAt(sort: Desc)])
+  @@map("job_runs")
+}
 
 model CalendarRule {
   id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -473,8 +498,8 @@ enum TrendStatus {
 
 enum ScheduleStatus {
   QUEUED
+  PUBLISHING
   PUBLISHED
   FAILED
   CANCELED
 }
-

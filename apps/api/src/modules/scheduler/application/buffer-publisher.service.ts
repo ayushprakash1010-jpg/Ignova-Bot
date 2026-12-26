@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IGNOVA_BRAND } from '@ignova/shared-types';
+import { sendError } from '../domain/send-errors';
 
 /** How long to wait for the Make.com scenario to answer before giving up. */
 const WEBHOOK_TIMEOUT_MS = 120_000;
@@ -116,9 +117,9 @@ export class BufferPublisherService {
    * Publishes content + visual/PDF to the IGNOVA CONSULTING LinkedIn Company Page
    * via the configured Make.com / Zapier webhook (COMPANY_PAGE_WEBHOOK_URL).
    *
-   * Throws when the webhook cannot be reached, times out, or the scenario
-   * reports a failure, so the scheduled post is marked FAILED instead of
-   * silently showing as published.
+   * Throws when the webhook cannot be reached or the scenario reports a
+   * failure, so the scheduled post is marked FAILED instead of silently showing
+   * as published. Throws UnknownOutcomeError when no answer came back.
    */
   async publishToLinkedInCompanyPage(
     input: CompanyPagePublishInput,
@@ -162,12 +163,7 @@ export class BufferPublisherService {
         signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
       });
     } catch (err: any) {
-      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-        throw new Error(
-          `Timed out after ${WEBHOOK_TIMEOUT_MS / 1000}s waiting for Make.com. The post may still have been published, so check the IGNOVA Company Page before retrying.`,
-        );
-      }
-      throw new Error(`Could not reach the Make.com webhook: ${err?.message}`);
+      throw sendError(err, 'Make.com');
     }
 
     const bodyText = await response.text().catch(() => '');

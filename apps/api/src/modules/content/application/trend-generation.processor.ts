@@ -3,8 +3,10 @@ import { OnEvent, EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { DomainEvents } from '@ignova/shared-types';
-import { DraftWriterService, dominantTopic } from './draft-writer.service';
-import { startOfIstDay } from './content-generation.processor';
+import { startOfIstDay } from '../../../common/utils/ist-time';
+import { publishersToCredit } from '../../sources/domain/publisher';
+import { dominantTopic } from '../domain/topics';
+import { DraftWriterService } from './draft-writer.service';
 
 @Injectable()
 export class TrendGenerationProcessor {
@@ -74,14 +76,6 @@ export class TrendGenerationProcessor {
       if (todaysTrendDrafts >= 1) return;
 
       const articles = trend.trendArticles.map((ta) => ta.article);
-      const publishers = [
-        ...new Set(
-          articles
-            .map((a) => a.source?.name)
-            .filter((name): name is string => !!name),
-        ),
-      ].slice(0, 3);
-
       const signals = articles
         .map(
           (a, i) =>
@@ -96,23 +90,25 @@ export class TrendGenerationProcessor {
         contextId: trend.id,
         material: {
           title: `${trend.name} (${trend.type.toLowerCase()} trend)`,
-          sourceName: publishers.join(', ') || undefined,
+          sourceName: publishersToCredit(articles).join(', ') || undefined,
           sourceText: signals,
+          originalText: articles
+            .map((a) => `${a.title}\n\n${a.rawText || ''}`)
+            .join('\n\n'),
         },
       });
 
-      if (written.variants.length === 0) return;
+      if (written.variants.length === 0) {
+        this.logger.warn(
+          `No draft for trend ${trend.id}: ${written.skipReason ?? 'the writer returned no posts'}`,
+        );
+        return;
+      }
 
       const draft = await this.contentRepository.createDraftWithVersions({
         trendId: trend.id,
-        brandVoiceId: written.brandVoiceId,
-        targetPlatform: 'LINKEDIN',
         sourceType: 'TREND',
-        topicKey: written.topicKey,
-        versions: written.variants,
-        promptKey: written.promptKey,
-        promptVersion: written.promptVersion,
-        sourceText: written.factText,
+        written,
       });
 
       this.logger.log(

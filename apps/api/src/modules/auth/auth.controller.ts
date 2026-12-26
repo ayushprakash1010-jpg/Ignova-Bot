@@ -4,14 +4,12 @@ import {
   UseGuards,
   Request,
   Get,
-  Res,
   Body,
   BadRequestException,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthGuard } from '@nestjs/passport';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { User } from '@ignova/shared-types';
 
@@ -21,37 +19,15 @@ export class AuthController {
 
   @UseGuards(AuthGuard('local'))
   @Post('login')
-  async login(@Request() req: any, @Res({ passthrough: true }) res: Response) {
-    const { accessToken, refreshToken } = await this.authService.login(
-      req.user,
-    );
-
-    // Set refresh token as httpOnly cookie
-    res.cookie('refresh_token', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/api/v1/auth', // Restrict to auth paths
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
-
-    return { accessToken };
+  login(@Request() req: any) {
+    return this.authService.login(req.user);
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Post('logout')
-  async logout(@Request() req: any, @Res({ passthrough: true }) res: Response) {
-    // In a real app we might extract the refresh token and revoke it via the DB
-    // Here we just clear the cookie
-    res.clearCookie('refresh_token', { path: '/api/v1/auth' });
-    return { success: true };
-  }
-
+  /** Takes `{ refreshToken }` and returns two new tokens, so active users stay signed in. */
   @UseGuards(AuthGuard('jwt-refresh'))
   @Post('refresh')
-  async refresh(@Request() req: any) {
-    const accessToken = await this.authService.refreshAccessToken(req.user);
-    return { accessToken };
+  refresh(@Request() req: any) {
+    return this.authService.issueTokens(req.user);
   }
 
   @UseGuards(JwtAuthGuard)

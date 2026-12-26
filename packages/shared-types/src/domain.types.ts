@@ -19,12 +19,3 @@ export interface SystemSetting {
   value: string;
   description: string | null;
 }
-
-export interface QualityScoreBreakdown {
-  hookScore: number;
-  readabilityScore: number;
-  specificityScore: number;
-  ctaAndFormatScore: number;
-  totalScore: number;
-  warnings: string[];
-}
