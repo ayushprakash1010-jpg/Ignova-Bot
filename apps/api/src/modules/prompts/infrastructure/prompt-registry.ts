@@ -2,6 +2,8 @@ import { PromptTemplate } from './prompt.types';
 import { analysisV1 } from '../templates/analyzer/analysis.v1';
 import { analysisV2 } from '../templates/analyzer/analysis.v2';
 import { newsHunterV1 } from '../templates/analyzer/news-hunter.v1';
+import { playbookSourcesV1 } from '../templates/analyzer/playbook-sources.v1';
+import { playbookEvidenceV1 } from '../templates/analyzer/playbook-evidence.v1';
 import { industryNewsV1 } from '../templates/writer/industry-news.v1';
 import { expansionV1 } from '../templates/writer/expansion.v1';
 import { hiringV1 } from '../templates/writer/hiring.v1';
@@ -71,6 +73,18 @@ export const PROMPT_REGISTRY: Record<string, PromptTemplate> = {
     description: 'Picks the stories worth reading from a Google News search',
     activeVersion: 'v1',
     versions: [{ version: 'v1', render: newsHunterV1 }],
+  },
+  'playbook-sources': {
+    key: 'playbook-sources',
+    description: 'Picks the articles to read as evidence for a playbook',
+    activeVersion: 'v1',
+    versions: [{ version: 'v1', render: playbookSourcesV1 }],
+  },
+  'playbook-evidence': {
+    key: 'playbook-evidence',
+    description: 'Copies passages from articles as evidence for a playbook',
+    activeVersion: 'v1',
+    versions: [{ version: 'v1', render: playbookEvidenceV1 }],
   },
   'writer-manufacturing-india': topicWriterTemplate(
     'MANUFACTURING_IN_INDIA',

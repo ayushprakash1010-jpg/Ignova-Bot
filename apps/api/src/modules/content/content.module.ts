@@ -7,6 +7,7 @@ import { ContentController } from './presentation/content.controller';
 import { OriginalContentCron } from './application/original-content.cron';
 import { DraftQualityService } from './application/draft-quality.service';
 import { DraftWriterService } from './application/draft-writer.service';
+import { PlaybookResearchService } from './application/playbook-research.service';
 import { InfographicService } from './application/infographic.service';
 import { StyleExamplesService } from './application/style-examples.service';
 import { PostVarietyService } from './application/post-variety.service';
@@ -25,6 +26,7 @@ import { SourcesModule } from '../sources/sources.module';
     ContentGenerationProcessor,
     ClusterGenerationProcessor,
     TrendGenerationProcessor,
+    PlaybookResearchService,
     OriginalContentCron,
   ],
   exports: [ContentRepository, OriginalContentCron],

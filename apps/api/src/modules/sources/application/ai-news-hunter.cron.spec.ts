@@ -3,7 +3,8 @@ import { IGNOVA_TOPIC_KEYS } from '@ignova/shared-types';
 import { DAY_MS } from '../../../common/utils/ist-time';
 import { PromptService } from '../../prompts/infrastructure/prompt.service';
 import { STORY_WINDOW_DAYS } from '../domain/news-search';
-import { AiNewsHunterCron, parsePublishedAt } from './ai-news-hunter.cron';
+import { AiNewsHunterCron } from './ai-news-hunter.cron';
+import { GoogleNewsService } from './google-news.service';
 
 /** Dates count back from today, because the hunter only reads recent stories. */
 const daysAgo = (days: number) => {
@@ -11,21 +12,6 @@ const daysAgo = (days: number) => {
   date.setMilliseconds(0); // RSS dates have no milliseconds
   return date;
 };
-
-describe('parsePublishedAt', () => {
-  const now = new Date('2026-12-05T10:00:00Z');
-
-  it('uses the feed date', () => {
-    expect(
-      parsePublishedAt('Thu, 03 Dec 2026 08:30:00 GMT', now).toISOString(),
-    ).toBe('2026-12-03T08:30:00.000Z');
-  });
-
-  it.each([undefined, 'not a date', 'Mon, 01 Mar 2027 00:00:00 GMT'])(
-    'falls back to now for %s',
-    (value) => expect(parsePublishedAt(value, now)).toBe(now),
-  );
-});
 
 describe('AiNewsHunterCron', () => {
   const publishedAt = daysAgo(2);
@@ -103,17 +89,19 @@ describe('AiNewsHunterCron', () => {
     parseURL = jest.fn();
     env = { FRONTEND_URL: 'https://studio.example' };
 
+    const googleNews = new GoogleNewsService();
+    (googleNews as any).rssParser = { parseURL };
     hunter = new AiNewsHunterCron(
       prisma,
       llm as any,
       new PromptService(),
       dedup as any,
       extractor as any,
+      googleNews,
       { get: (key: string) => env[key] } as any,
       jobRuns as any,
       analysisQueue as any,
     );
-    (hunter as any).rssParser = { parseURL };
 
     feedReturns(plantStory);
     modelPicks(1);
