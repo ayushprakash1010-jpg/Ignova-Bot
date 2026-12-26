@@ -10,12 +10,14 @@ import {
 } from '../../../common/utils/ist-time';
 import { usesExternalCron } from '../../../common/utils/runtime-mode';
 import { JobRunService } from '../../job-runs/application/job-run.service';
-import { LlmService } from '../../llm/llm.service';
-import { NoEvidenceError } from '../../llm/providers/gemini.provider';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { ArticleTopic, PlaybookSubtopic, Prisma } from '@prisma/client';
 import { IGNOVA_TOPICS } from '@ignova/shared-types';
 import { DraftWriterService } from './draft-writer.service';
+import {
+  NoEvidenceError,
+  PlaybookResearchService,
+} from './playbook-research.service';
 import { PLAYBOOK_CATALOG } from '../domain/playbook-catalog';
 
 /** Never-used subtopics first, then the longest unused. */
@@ -28,6 +30,8 @@ const LEAST_RECENTLY_USED: Prisma.PlaybookSubtopicOrderByWithRelationInput[] = [
 const COVERAGE_WINDOW_DAYS = 7;
 const DEFAULT_PLAYBOOKS_PER_DAY = 2;
 const DEFAULT_COOLDOWN_DAYS = 30;
+/** Subjects that may fail before the run gives up for the day. */
+const MAX_FAILED_TRIES = 3;
 
 export interface PlaybookRunResult {
   generated: number;
@@ -46,7 +50,7 @@ export class OriginalContentCron {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly llm: LlmService,
+    private readonly playbookResearch: PlaybookResearchService,
     private readonly draftWriter: DraftWriterService,
     private readonly contentRepository: ContentRepository,
     private readonly configService: ConfigService,
@@ -66,8 +70,9 @@ export class OriginalContentCron {
    * Tops today's playbooks up to the daily target, each for a different pillar.
    * Running it twice in a day adds nothing once the target is met.
    *
-   * A playbook that fails is reported in `errors` and one more pillar is tried.
-   * Throws when nothing could be written at all.
+   * A playbook that fails is reported in `errors` and another pillar is tried.
+   * A subject without evidence is no failure once the target is met. Throws
+   * when nothing could be written at all.
    */
   async generateDailyPlaybooks(
     now: Date = new Date(),
@@ -94,6 +99,7 @@ export class OriginalContentCron {
 
     const topics: ArticleTopic[] = [];
     const errors: string[] = [];
+    const withoutEvidence: string[] = [];
     let found = false;
     for await (const subtopic of this.subtopicsToTry(pillars, now)) {
       if (topics.includes(subtopic.topic)) continue;
@@ -106,11 +112,14 @@ export class OriginalContentCron {
           `Playbook "${subtopic.title}" was not written: ${e.message}`,
           e.stack,
         );
-        errors.push(`${IGNOVA_TOPICS[subtopic.topic].label}: ${e.message}`);
+        (e instanceof NoEvidenceError ? withoutEvidence : errors).push(
+          `${IGNOVA_TOPICS[subtopic.topic].label}: ${e.message}`,
+        );
       }
-      // One spare try, so a single dead end doesn't cost the day a playbook.
-      if (topics.length === remaining || errors.length > 1) break;
+      if (topics.length === remaining) break;
+      if (errors.length + withoutEvidence.length === MAX_FAILED_TRIES) break;
     }
+    if (topics.length < remaining) errors.push(...withoutEvidence);
 
     if (!found) {
       throw new Error(
@@ -180,23 +189,12 @@ export class OriginalContentCron {
   }
 
   /**
-   * Real benchmarks from Google Search. When the search fails, the playbook is
-   * dropped: without evidence the writer would fill the gap with guesses.
+   * Passages from real articles. Without them the playbook is dropped: the
+   * writer would fill the gap with guesses.
    */
   private async research(subtopic: PlaybookSubtopic): Promise<string> {
-    const prompt = `Find 2 to 4 concrete, verified real-world manufacturing benchmarks or factory examples (Indian examples preferred) relevant to:
-"${subtopic.title}" — ${subtopic.angle}.
-Return concise bullet points. Each bullet gives the fact, the company or organisation, and the publisher or report it comes from. Only include facts found in search results; if you find none, say so.`;
-
     try {
-      const { text, sources } = await this.llm.generateGroundedResearch(
-        prompt,
-        { temperature: 0.25 },
-      );
-      const sites = [...new Set(sources.map((s) => s.name).filter(Boolean))];
-      return sites.length > 0
-        ? `${text}\n\nFound on: ${sites.join(', ')}`
-        : text;
+      return await this.playbookResearch.research(subtopic);
     } catch (err) {
       if (err instanceof NoEvidenceError) {
         // Rest this subtopic, or it would be picked and fail again tomorrow.

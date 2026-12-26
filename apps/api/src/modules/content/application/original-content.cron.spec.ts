@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ArticleTopic } from '@prisma/client';
-import { NoEvidenceError } from '../../llm/providers/gemini.provider';
 import { OriginalContentCron } from './original-content.cron';
+import { NoEvidenceError } from './playbook-research.service';
 import { PLAYBOOK_CATALOG } from '../domain/playbook-catalog';
 
 type FindFirstArgs = {
@@ -9,6 +9,9 @@ type FindFirstArgs = {
 };
 
 const NOW = new Date('2026-12-25T03:30:00.000Z'); // 9:00 am in India
+
+const NOTES =
+  '"The plant cut changeover to 9 minutes."\nPublisher: The Hindu, Nov 2026.';
 
 const subtopicFor = (topic: ArticleTopic) => ({
   id: `sub-${topic}`,
@@ -29,7 +32,7 @@ const oneSubtopicPerPillar = ({ where }: FindFirstArgs) =>
 
 describe('OriginalContentCron', () => {
   let prisma: any;
-  let llm: { generateGroundedResearch: jest.Mock };
+  let playbookResearch: { research: jest.Mock };
   let draftWriter: { write: jest.Mock };
   let contentRepository: { createDraftWithVersions: jest.Mock };
   let settings: Record<string, string>;
@@ -75,12 +78,7 @@ describe('OriginalContentCron', () => {
         upsert: jest.fn(({ create }) => Promise.resolve({ id: create.id })),
       },
     };
-    llm = {
-      generateGroundedResearch: jest.fn().mockResolvedValue({
-        text: '• A plant cut changeover to 9 minutes.',
-        sources: [{ name: 'mckinsey.com', url: 'https://x' }],
-      }),
-    };
+    playbookResearch = { research: jest.fn().mockResolvedValue(NOTES) };
     draftWriter = {
       write: jest.fn(({ topicKey }) =>
         Promise.resolve({
@@ -98,7 +96,7 @@ describe('OriginalContentCron', () => {
 
     cron = new OriginalContentCron(
       prisma,
-      llm as any,
+      playbookResearch as any,
       draftWriter as any,
       contentRepository as any,
       { get: (key: string) => config[key] } as any,
@@ -166,35 +164,34 @@ describe('OriginalContentCron', () => {
     await expect(cron.generateDailyPlaybooks(NOW)).resolves.toMatchObject({
       generated: 0,
     });
-    expect(llm.generateGroundedResearch).not.toHaveBeenCalled();
+    expect(playbookResearch.research).not.toHaveBeenCalled();
   });
 
-  it('writes only from search findings and checks numbers against them', async () => {
+  it('writes only from the research and checks numbers against it', async () => {
     settings['config.playbooks_per_day'] = '1';
 
     await cron.generateDailyPlaybooks(NOW);
 
-    const research =
-      '• A plant cut changeover to 9 minutes.\n\nFound on: mckinsey.com';
     expect(draftWriter.write).toHaveBeenCalledWith(
       expect.objectContaining({
         sourceKind: 'playbook',
         material: expect.objectContaining({
-          groundedResearch: research,
-          originalText: research,
+          groundedResearch: NOTES,
+          originalText: NOTES,
         }),
       }),
     );
   });
 
-  it('never writes a playbook when the search fails', async () => {
-    llm.generateGroundedResearch.mockRejectedValue(
-      new Error('Google Search is unavailable'),
+  it('never writes a playbook when the research fails', async () => {
+    playbookResearch.research.mockRejectedValue(
+      new Error('Google News is unavailable'),
     );
 
     await expect(cron.generateDailyPlaybooks(NOW)).rejects.toThrow(
-      /No playbook was written.*Google Search is unavailable/,
+      /No playbook was written.*Google News is unavailable/,
     );
+    expect(playbookResearch.research).toHaveBeenCalledTimes(3);
     expect(draftWriter.write).not.toHaveBeenCalled();
     expect(contentRepository.createDraftWithVersions).not.toHaveBeenCalled();
     // An outage says nothing about the subtopic, so it stays next in line.
@@ -202,23 +199,32 @@ describe('OriginalContentCron', () => {
   });
 
   it('rests a subtopic with no evidence and tries another pillar', async () => {
-    llm.generateGroundedResearch.mockRejectedValueOnce(
-      new NoEvidenceError('Google Search gave no sources'),
+    playbookResearch.research.mockRejectedValueOnce(
+      new NoEvidenceError('Not enough evidence'),
     );
 
     const result = await cron.generateDailyPlaybooks(NOW);
 
-    expect(result.generated).toBe(2);
-    expect(result.errors).toHaveLength(1);
-    const [first] = llm.generateGroundedResearch.mock.calls[0];
-    const restedTopic = Object.values(ArticleTopic).find((topic) =>
-      first.includes(`${topic} playbook`),
-    );
-    expect(result.topics).not.toContain(restedTopic);
+    // The day got its two playbooks, so there is nothing to report.
+    expect(result).toMatchObject({ generated: 2, errors: [] });
+    const [rested] = playbookResearch.research.mock.calls[0];
+    expect(result.topics).not.toContain(rested.topic);
     expect(prisma.playbookSubtopic.update).toHaveBeenCalledWith({
-      where: { id: `sub-${restedTopic}` },
+      where: { id: rested.id },
       data: { lastGeneratedAt: expect.any(Date) },
     });
+  });
+
+  it('reports missing evidence when it leaves the day short', async () => {
+    playbookResearch.research
+      .mockResolvedValueOnce(NOTES)
+      .mockRejectedValue(new NoEvidenceError('Not enough evidence'));
+
+    const result = await cron.generateDailyPlaybooks(NOW);
+
+    expect(result.generated).toBe(1);
+    expect(result.errors).toHaveLength(3);
+    expect(result.errors[0]).toMatch(/Not enough evidence/);
   });
 
   it('skips pillars in cooldown, then reuses the longest unused subtopic', async () => {

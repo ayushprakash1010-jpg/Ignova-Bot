@@ -62,7 +62,7 @@ Every `@Cron` job and the BullMQ repeatable crawl schedule checks `USE_EXTERNAL_
 
 ### LLM and prompts
 
-- `LlmService` (`modules/llm`) uses Gemini by default. OpenAI is used only when `PREFERRED_LLM_PROVIDER=openai` and a real key is set, and it falls back to Gemini on errors. Embeddings and grounded research always use Gemini. Structured output is validated with **zod** schemas (`generateStructured(prompt, schema)`). Models come from `GEMINI_MODEL_FAST` / `GEMINI_MODEL_SMART`.
+- `LlmService` (`modules/llm`) uses Gemini by default. OpenAI is used only when `PREFERRED_LLM_PROVIDER=openai` and a real key is set, and it falls back to Gemini on errors. Embeddings always use Gemini. Playbooks are researched without a search model: `PlaybookResearchService` copies passages from stored articles and Google News results and checks each one against the article. Structured output is validated with **zod** schemas (`generateStructured(prompt, schema)`). Models come from `GEMINI_MODEL_FAST` / `GEMINI_MODEL_SMART`.
 - Prompts are versioned TS template functions in `modules/prompts/templates/**`, registered by key in `prompts/infrastructure/prompt-registry.ts`. To add or modify a prompt, add a new version file and register it there. Run untrusted article text through `common/utils/prompt-sanitizer.ts`.
 
 ### Runtime config and conventions
