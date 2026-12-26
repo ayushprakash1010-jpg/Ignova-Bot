@@ -2,6 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { trendName } from "@/lib/labels";
+import { LoadError } from "@/components/load-error";
 import {
   Card,
   CardContent,
@@ -130,7 +133,12 @@ function lastPostLabel(days: number | null): string {
 }
 
 export default function DashboardPage() {
-  const { data: overview, isLoading: loadingOverview } = useQuery({
+  const {
+    data: overview,
+    isLoading: loadingOverview,
+    error: overviewError,
+    refetch: retryOverview,
+  } = useQuery({
     queryKey: ["dashboard", "overview"],
     queryFn: async () => {
       const res = await apiClient.get("/analytics/overview?period=7d");
@@ -152,7 +160,7 @@ export default function DashboardPage() {
     (t) => coverageByTopic.get(t.key)?.needsAttention,
   ).length;
 
-  const { data: problems } = useQuery({
+  const { data: problems, isError: statusFailed } = useQuery({
     queryKey: ["dashboard", "system-status"],
     queryFn: async () => {
       const res = await apiClient.get("/system/status");
@@ -160,7 +168,11 @@ export default function DashboardPage() {
     },
   });
 
-  const { data: drafts, isLoading: loadingDrafts } = useQuery({
+  const {
+    data: drafts,
+    isLoading: loadingDrafts,
+    isError: draftsFailed,
+  } = useQuery({
     queryKey: ["dashboard", "drafts"],
     queryFn: async () => {
       const res = await apiClient.get("/content/drafts?status=APPROVED&take=1");
@@ -168,13 +180,22 @@ export default function DashboardPage() {
     },
   });
 
-  const { data: trends, isLoading: loadingTrends } = useQuery({
+  const {
+    data: trends,
+    isLoading: loadingTrends,
+    isError: trendsFailed,
+  } = useQuery({
     queryKey: ["dashboard", "trends"],
     queryFn: async () => {
       const res = await apiClient.get("/trends?status=DETECTED&take=1");
       return res.data;
     },
   });
+
+  const approved = drafts?.[0];
+  const approvedText = approved?.versions?.find(
+    (version: { id: string }) => version.id === approved.selectedVersionId,
+  )?.content;
 
   return (
     <div className="p-4 md:p-8 space-y-8 animate-in fade-in zoom-in duration-500">
@@ -226,6 +247,17 @@ export default function DashboardPage() {
         </Link>
       )}
 
+      {statusFailed && !overviewError && (
+        <p
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 p-4 text-sm dark:text-amber-100"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          Couldn&apos;t check the background jobs, so problems with them may be
+          missing here.
+        </p>
+      )}
+
       {problems && problems.length > 0 && (
         <div
           role="alert"
@@ -245,28 +277,38 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {overviewError && (
+        <LoadError
+          message={getApiErrorMessage(
+            overviewError,
+            "Couldn't load the numbers.",
+          )}
+          onRetry={retryOverview}
+        />
+      )}
+
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <StatCard
           title="Articles (7d)"
-          value={overview?.totalArticles || 0}
+          value={overview?.totalArticles ?? "—"}
           icon={FileText}
           loading={loadingOverview}
         />
         <StatCard
           title="Pending Review"
-          value={overview?.pendingReview ?? 0}
+          value={overview?.pendingReview ?? "—"}
           icon={CheckCircle}
           loading={loadingOverview}
         />
         <StatCard
           title="Queued to Publish"
-          value={overview?.postsScheduled || 0}
+          value={overview?.postsScheduled ?? "—"}
           icon={Calendar}
           loading={loadingOverview}
         />
         <StatCard
           title="Active Sources"
-          value={overview?.sourcesActive || 0}
+          value={overview?.sourcesActive ?? "—"}
           icon={Activity}
           loading={loadingOverview}
         />
@@ -350,10 +392,10 @@ export default function DashboardPage() {
           <CardHeader>
             <CardTitle className="flex items-center">
               <Brain className="mr-2 h-5 w-5 text-orange-600 dark:text-orange-500" />
-              Latest Trend Detected
+              Strongest trend
             </CardTitle>
             <CardDescription>
-              Recently identified industrial &amp; operational pattern
+              What the most strong articles write about
             </CardDescription>
           </CardHeader>
           <CardContent className="flex-1">
@@ -366,14 +408,15 @@ export default function DashboardPage() {
               <div className="space-y-4">
                 <div>
                   <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                    {trends[0].name}
+                    {trendName(trends[0].name)}
                   </h3>
                   <div className="flex items-center space-x-2 mt-1">
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 border border-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:border-transparent">
-                      Score: {trends[0].score.toFixed(1)}
+                      {trends[0].articleCount} articles
                     </span>
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-transparent">
-                      {trends[0].articleCount} Articles
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      last seen{" "}
+                      {new Date(trends[0].updatedAt).toLocaleDateString()}
                     </span>
                   </div>
                 </div>
@@ -381,13 +424,14 @@ export default function DashboardPage() {
                   href="/dashboard/trends"
                   className="text-sm text-orange-600 hover:text-orange-700 dark:text-orange-400 dark:hover:text-orange-300 flex items-center font-medium"
                 >
-                  View full trend analysis{" "}
-                  <ArrowRight className="ml-1 h-3 w-3" />
+                  See all trends <ArrowRight className="ml-1 h-3 w-3" />
                 </Link>
               </div>
             ) : (
               <div className="flex h-full items-center justify-center text-slate-500 text-sm">
-                No active trends detected yet.
+                {trendsFailed
+                  ? "Couldn't load the trends."
+                  : "No active trends detected yet."}
               </div>
             )}
           </CardContent>
@@ -408,7 +452,8 @@ export default function DashboardPage() {
               <div className="space-y-4">
                 <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 dark:bg-slate-900/60 dark:border-slate-800">
                   <p className="text-sm line-clamp-3 text-slate-700 dark:text-slate-300">
-                    {drafts[0].versions[0]?.content ||
+                    {approvedText ||
+                      approved.versions[0]?.content ||
                       "No content preview available."}
                   </p>
                 </div>
@@ -422,7 +467,9 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="flex h-full items-center justify-center text-slate-500 text-sm">
-                No approved drafts currently.
+                {draftsFailed
+                  ? "Couldn't load the approved posts."
+                  : "No approved drafts currently."}
               </div>
             )}
           </CardContent>

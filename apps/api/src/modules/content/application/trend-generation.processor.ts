@@ -1,6 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { OnEvent, EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import { SettingsCacheService } from '../../../common/cache/settings-cache.service';
 import { ContentRepository } from '../infrastructure/content.repository';
 import { DomainEvents } from '@ignova/shared-types';
 import { startOfIstDay } from '../../../common/utils/ist-time';
@@ -8,63 +14,44 @@ import { publishersToCredit } from '../../sources/domain/publisher';
 import { dominantTopic } from '../domain/topics';
 import { DraftWriterService } from './draft-writer.service';
 
+export const TREND_WRITING_FLAG = 'feature.trend_auto_generation';
+
 @Injectable()
 export class TrendGenerationProcessor {
   private readonly logger = new Logger(TrendGenerationProcessor.name);
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly settings: SettingsCacheService,
     private readonly contentRepository: ContentRepository,
     private readonly draftWriter: DraftWriterService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
+  /**
+   * Drafts a new trend by itself, within limits: raw category and place trends
+   * ("India", "MANUFACTURING_IN_INDIA") make noisy drafts.
+   */
   @OnEvent(DomainEvents.TREND_DETECTED, { async: true })
   async handleTrendDetected(payload: { trendId: string }) {
-    this.logger.log(
-      `Received TREND_DETECTED for generation: ${payload.trendId}`,
-    );
-
     try {
       const trend = await this.prisma.trend.findUnique({
         where: { id: payload.trendId },
-        include: {
-          trendArticles: {
-            include: {
-              article: { include: { analysis: true, source: true } },
-            },
-            orderBy: { relevance: 'desc' },
-            take: 5,
-          },
-        },
+        select: { id: true, name: true, type: true },
       });
-
       if (!trend) return;
 
-      // Auto-drafting from raw entity/location trends produces noisy drafts
-      // ("delhi", "india", "MANUFACTURING_IN_INDIA"). Keep Macro Trends in UI
-      // while gating auto-drafting behind feature.trend_auto_generation.
-      const [autoGenSetting, trendGenSetting] = await Promise.all([
-        this.prisma.systemSetting.findUnique({
-          where: { key: 'feature.auto_generation' },
-        }),
-        this.prisma.systemSetting.findUnique({
-          where: { key: 'feature.trend_auto_generation' },
-        }),
-      ]);
-      if (autoGenSetting && autoGenSetting.value === 'false') return;
-      if (!trendGenSetting || trendGenSetting.value !== 'true') {
+      if (
+        (await this.settings.get('feature.auto_generation', 'true')) === 'false'
+      )
+        return;
+      if (!(await this.isTrendWritingOn())) {
         this.logger.log(
-          `Trend auto-drafting disabled; keeping trend "${trend.name}" in Macro Trends view only.`,
+          `Trend writing is off; "${trend.name}" stays in the trends list only.`,
         );
         return;
       }
-      if (trend.type !== 'TECHNOLOGY') {
-        this.logger.log(
-          `Skipping auto-draft for ${trend.type} trend "${trend.name}" (only TECHNOLOGY trends auto-draft).`,
-        );
-        return;
-      }
+      if (trend.type !== 'TECHNOLOGY') return;
 
       const todaysTrendDrafts = await this.prisma.contentDraft.count({
         where: {
@@ -75,51 +62,92 @@ export class TrendGenerationProcessor {
       });
       if (todaysTrendDrafts >= 1) return;
 
-      const articles = trend.trendArticles.map((ta) => ta.article);
-      const signals = articles
-        .map(
-          (a, i) =>
-            `${i + 1}. ${a.title}${a.analysis?.summary ? `\n${a.analysis.summary}` : ''}`,
-        )
-        .join('\n\n');
-
-      const written = await this.draftWriter.write({
-        topicKey: dominantTopic(articles.map((a) => a.topic)),
-        sourceKind: 'trend',
-        runType: 'trend-generation',
-        contextId: trend.id,
-        material: {
-          title: `${trend.name} (${trend.type.toLowerCase()} trend)`,
-          sourceName: publishersToCredit(articles).join(', ') || undefined,
-          sourceText: signals,
-          originalText: articles
-            .map((a) => `${a.title}\n\n${a.rawText || ''}`)
-            .join('\n\n'),
-        },
-      });
-
-      if (written.variants.length === 0) {
-        this.logger.warn(
-          `No draft for trend ${trend.id}: ${written.skipReason ?? 'the writer returned no posts'}`,
-        );
-        return;
-      }
-
-      const draft = await this.contentRepository.createDraftWithVersions({
-        trendId: trend.id,
-        sourceType: 'TREND',
-        written,
-      });
-
-      this.logger.log(
-        `Generated ${written.variants.length} draft variants for trend ${trend.id}`,
-      );
-      this.eventEmitter.emit('draft.generated', { draftId: draft.id });
+      await this.writeDraft(trend.id);
     } catch (error: any) {
       this.logger.error(
-        `Failed to generate content for trend ${payload.trendId}: ${error.message}`,
+        `No draft for trend ${payload.trendId}: ${error.message}`,
         error.stack,
       );
     }
+  }
+
+  /**
+   * What the "Write a post" button does. The answer is a draft to open, or an
+   * error that says why there is none.
+   */
+  async writeOnRequest(trendId: string): Promise<{ draftId: string }> {
+    if (!(await this.isTrendWritingOn())) {
+      throw new BadRequestException(
+        'Writing posts about trends is turned off.',
+      );
+    }
+    const existing = await this.prisma.contentDraft.findFirst({
+      where: { trendId, status: { notIn: ['REJECTED', 'ARCHIVED'] } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    return { draftId: existing?.id ?? (await this.writeDraft(trendId)) };
+  }
+
+  private async isTrendWritingOn(): Promise<boolean> {
+    return (await this.settings.get(TREND_WRITING_FLAG, 'false')) === 'true';
+  }
+
+  /** Writes and saves the draft. Only then does the trend count as processed. */
+  private async writeDraft(trendId: string): Promise<string> {
+    const trend = await this.prisma.trend.findUnique({
+      where: { id: trendId },
+      include: {
+        trendArticles: {
+          include: { article: { include: { analysis: true, source: true } } },
+          orderBy: { relevance: 'desc' },
+          take: 5,
+        },
+      },
+    });
+    if (!trend) throw new NotFoundException('Trend not found');
+
+    const articles = trend.trendArticles.map((ta) => ta.article);
+    const written = await this.draftWriter.write({
+      topicKey: dominantTopic(articles.map((a) => a.topic)),
+      sourceKind: 'trend',
+      runType: 'trend-generation',
+      contextId: trend.id,
+      material: {
+        title: `${trend.name} (${trend.type.toLowerCase()} trend)`,
+        sourceName: publishersToCredit(articles).join(', ') || undefined,
+        sourceText: articles
+          .map(
+            (a, i) =>
+              `${i + 1}. ${a.title}${a.analysis?.summary ? `\n${a.analysis.summary}` : ''}`,
+          )
+          .join('\n\n'),
+        originalText: articles
+          .map((a) => `${a.title}\n\n${a.rawText || ''}`)
+          .join('\n\n'),
+      },
+    });
+
+    if (written.variants.length === 0) {
+      throw new BadRequestException(
+        `The writer made no post: ${written.skipReason ?? 'it gave no reason. Try again.'}`,
+      );
+    }
+
+    const draft = await this.contentRepository.createDraftWithVersions({
+      trendId: trend.id,
+      sourceType: 'TREND',
+      written,
+    });
+    await this.prisma.trend.update({
+      where: { id: trend.id },
+      data: { status: 'PROCESSED' },
+    });
+
+    this.logger.log(
+      `Generated ${written.variants.length} draft variants for trend ${trend.id}`,
+    );
+    this.eventEmitter.emit('draft.generated', { draftId: draft.id });
+    return draft.id;
   }
 }

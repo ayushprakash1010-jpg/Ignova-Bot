@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { toast } from "sonner";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { articleStatusLabel, topicLabel } from "@/lib/labels";
+import { LoadError } from "@/components/load-error";
 import {
   ArrowLeft,
   ExternalLink,
@@ -12,7 +17,6 @@ import {
   Building,
   MapPin,
   Cpu,
-  RefreshCcw,
   HelpCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,33 +36,46 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
+function ArticleText({ text }: { text: string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Article text</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="text-slate-600 dark:text-zinc-400 text-sm whitespace-pre-wrap break-words">
+          {text}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function ArticleDetailPage() {
   const params = useParams();
   const router = useRouter();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [article, setArticle] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    data: article,
+    isLoading,
+    error,
+    refetch,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } = useApiGet<any>(`/articles/${params.id}`);
+  const [isQueueing, setIsQueueing] = useState(false);
 
-  const fetchArticle = async () => {
+  const handleAnalyze = async () => {
+    setIsQueueing(true);
     try {
-      setLoading(true);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res: any = await apiClient.get(`/articles/${params.id}`);
-      setArticle(res?.data || res);
-    } catch (error) {
-      console.error("Failed to fetch article", error);
+      await apiClient.post(`/articles/${params.id}/analyze`);
+      toast.success("In the queue for analysis. Look again in a few minutes.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't queue the analysis."));
     } finally {
-      setLoading(false);
+      setIsQueueing(false);
     }
   };
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchArticle();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.id]);
-
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="p-6 space-y-6">
         <Skeleton className="h-8 w-1/3" />
@@ -74,8 +91,11 @@ export default function ArticleDetailPage() {
 
   if (!article) {
     return (
-      <div className="p-6 text-slate-900 dark:text-white">
-        Article not found.
+      <div className="p-6">
+        <LoadError
+          message={getApiErrorMessage(error, "Couldn't load the article.")}
+          onRetry={refetch}
+        />
       </div>
     );
   }
@@ -94,7 +114,7 @@ export default function ArticleDetailPage() {
             {article.title}
           </h1>
           <Badge variant="outline" className="ml-4 whitespace-nowrap text-sm">
-            {article.status}
+            {articleStatusLabel(article.status)}
           </Badge>
         </div>
 
@@ -141,19 +161,31 @@ export default function ArticleDetailPage() {
         </div>
       </div>
 
-      {!analysis && article.status !== "ANALYZED" && (
-        <Card className="bg-slate-50 border-slate-200 dark:bg-zinc-900/50 dark:border-zinc-800 border-dashed">
-          <CardHeader>
-            <CardTitle className="text-slate-600 dark:text-zinc-400 flex items-center gap-2">
-              <RefreshCcw className="h-4 w-4 animate-spin" />
-              Analysis Pending...
-            </CardTitle>
-            <CardDescription>
-              The AI analyzer is currently processing this article. Please check
-              back in a few seconds.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+      {!analysis && (
+        <>
+          <Card className="bg-slate-50 border-slate-200 dark:bg-zinc-900/50 dark:border-zinc-800 border-dashed">
+            <CardHeader>
+              <CardTitle>
+                {article.status === "SKIPPED" ? "Skipped" : "Not analyzed yet"}
+              </CardTitle>
+              <CardDescription>
+                {!article.rawText
+                  ? "No text could be read from this article, so it can't be analyzed."
+                  : article.status === "SKIPPED"
+                    ? "This article was set aside before the AI read it."
+                    : "New articles wait their turn. If this one has waited for hours, start it here."}
+              </CardDescription>
+            </CardHeader>
+            {article.rawText && (
+              <CardContent>
+                <Button onClick={handleAnalyze} disabled={isQueueing}>
+                  Analyze now
+                </Button>
+              </CardContent>
+            )}
+          </Card>
+          {article.rawText && <ArticleText text={article.rawText} />}
+        </>
       )}
 
       {analysis && (
@@ -170,16 +202,7 @@ export default function ArticleDetailPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Raw Content</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-slate-600 dark:text-zinc-400 text-sm whitespace-pre-wrap">
-                  {article.rawText || "No content available."}
-                </p>
-              </CardContent>
-            </Card>
+            <ArticleText text={article.rawText || "No content available."} />
           </div>
 
           <div className="space-y-6">
@@ -204,8 +227,8 @@ export default function ArticleDetailPage() {
                             AI-assessed relevance score based on: named
                             companies/plants, operational figures (capex, OEE,
                             defect reduction, headcount), and relevance to
-                            Indian manufacturing &amp; leadership. Articles
-                            scoring &ge;7.5 auto-generate LinkedIn posts.
+                            Indian manufacturing &amp; leadership. Articles at
+                            or above the limit in Settings get a draft.
                           </p>
                         </TooltipContent>
                       </Tooltip>
@@ -221,13 +244,13 @@ export default function ArticleDetailPage() {
 
                 <div>
                   <div className="text-xs text-slate-500 dark:text-zinc-500 mb-1">
-                    Event Category
+                    Topic
                   </div>
                   <Badge
                     variant="secondary"
                     className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20"
                   >
-                    {analysis.eventCategory}
+                    {topicLabel(analysis.eventCategory)}
                   </Badge>
                 </div>
 

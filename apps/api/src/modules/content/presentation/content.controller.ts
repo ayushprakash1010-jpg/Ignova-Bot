@@ -48,7 +48,7 @@ const REWRITE_PROMPT_KEY = 'draft-rewrite';
 /** The column's length; a web page's title can be longer. */
 const MAX_TOPIC_NAME = 255;
 /** Writing a draft takes up to three AI calls in a row. */
-const WRITE_TIMEOUT_MS = 90_000;
+export const WRITE_TIMEOUT_MS = 90_000;
 
 @Controller('content')
 @UseGuards(JwtAuthGuard, RolesGuard)

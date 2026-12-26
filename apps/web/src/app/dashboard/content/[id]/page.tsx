@@ -20,6 +20,7 @@ import {
 } from "@/lib/scheduled-post";
 import { ConfirmPostOutcome } from "@/components/confirm-post-outcome";
 import { LinkedInPostPreview } from "@/components/linkedin-post-preview";
+import { LoadError } from "@/components/load-error";
 import { PostQualityPanel } from "@/components/post-quality-panel";
 import {
   IGNOVA_BRAND,
@@ -530,6 +531,9 @@ export default function DraftReviewPage({
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  // Goes up with each "Try again", which loads the draft once more.
+  const [attempt, setAttempt] = useState(0);
   const [editedText, setEditedText] = useState("");
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   const [baselineText, setBaselineText] = useState("");
@@ -605,7 +609,7 @@ export default function DraftReviewPage({
         setDraft(data);
         if (data.imageUrl !== data.coverUrl) setCustomImageUrl(data.imageUrl);
       } catch (err) {
-        console.error(err);
+        setLoadError(getApiErrorMessage(err, "Couldn't load this draft."));
       } finally {
         setLoading(false);
       }
@@ -625,7 +629,7 @@ export default function DraftReviewPage({
     }
     fetchDraft();
     fetchSettings();
-  }, [id]);
+  }, [id, attempt]);
 
   const scheduledPost = draft?.scheduledPost ?? null;
   const carouselPdfUrl = draft?.carouselPdfUrl;
@@ -1172,10 +1176,14 @@ DESIGN REQUIREMENTS:
 
   if (!draft) {
     return (
-      <div className="p-12 text-center">
-        <p className="text-slate-600 dark:text-slate-400 text-lg">
-          Draft not found.
-        </p>
+      <div className="p-4 pt-6 md:p-12 text-center">
+        <LoadError
+          message={loadError || "Couldn't load this draft."}
+          onRetry={() => {
+            setLoading(true);
+            setAttempt((n) => n + 1);
+          }}
+        />
         <Link
           href="/dashboard/content"
           className="inline-flex items-center gap-2 mt-4 text-orange-600 dark:text-orange-400 hover:underline text-sm"

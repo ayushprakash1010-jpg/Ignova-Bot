@@ -65,15 +65,32 @@ export class StoryClusterRepository {
     if (status) where.status = status;
     if (theme) where.theme = { contains: theme, mode: 'insensitive' };
 
-    return this.prisma.storyCluster.findMany({
+    const clusters = await this.prisma.storyCluster.findMany({
       where,
       skip,
       take,
       orderBy: { lastArticleAt: 'desc' },
       include: {
         _count: { select: { articles: true } },
+        // The first article names a story that has no theme yet.
+        articles: {
+          orderBy: { discoveredAt: 'asc' },
+          take: 1,
+          select: { title: true },
+        },
+        ContentDraft: {
+          where: { status: { notIn: ['REJECTED', 'ARCHIVED'] } },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { id: true },
+        },
       },
     });
+    return clusters.map(({ ContentDraft: drafts, articles, ...cluster }) => ({
+      ...cluster,
+      firstArticleTitle: articles[0]?.title ?? null,
+      draftId: drafts[0]?.id ?? null,
+    }));
   }
 
   async findById(id: string) {

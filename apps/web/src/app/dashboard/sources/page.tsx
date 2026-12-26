@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSession } from "next-auth/react";
 import apiClient from "@/lib/api/api-client";
 import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { LoadError } from "@/components/load-error";
 import {
   Plus,
   Search,
@@ -74,8 +76,14 @@ function syncSummary({ added, updated, paused }: SyncResult): string {
 }
 
 export default function SourcesPage() {
-  const [sources, setSources] = useState<Source[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Without `take` the API stops at 50, which hid the other sources.
+  const {
+    data,
+    isLoading,
+    error: loadError,
+    refetch: fetchSources,
+  } = useApiGet<{ items: Source[] }>("/sources?take=200");
+  const sources = data?.items;
   const [searchQuery, setSearchQuery] = useState(""); // MED-02: Search state
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [addLoading, setAddLoading] = useState(false);
@@ -90,30 +98,12 @@ export default function SourcesPage() {
   const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const fetchSources = async () => {
-    try {
-      setLoading(true);
-      const res = await apiClient.get("/sources");
-      setSources(res.data.items || res.data);
-    } catch (error) {
-      console.error("Failed to fetch sources", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchSources();
-  }, []);
-
   const handleCrawl = async (id: string) => {
     try {
       await apiClient.post(`/sources/${id}/crawl`);
-      toast.success("Crawl triggered successfully!"); // MED-01: Use toast instead of alert
+      toast.success("Crawl started. New articles show up in a few minutes.");
     } catch (error) {
-      console.error("Failed to trigger crawl", error);
-      toast.error("Failed to trigger crawl."); // MED-01: Use toast instead of alert
+      toast.error(getApiErrorMessage(error, "Failed to trigger crawl."));
     }
   };
 
@@ -124,8 +114,7 @@ export default function SourcesPage() {
       toast.success(`Source marked as ${newStatus}`);
       fetchSources();
     } catch (error) {
-      console.error("Failed to update status", error);
-      toast.error("Failed to update status.");
+      toast.error(getApiErrorMessage(error, "Failed to update status."));
     }
   };
 
@@ -137,8 +126,7 @@ export default function SourcesPage() {
       setSourceToDelete(null);
       fetchSources();
     } catch (error) {
-      console.error("Failed to delete source", error);
-      toast.error("Failed to delete source.");
+      toast.error(getApiErrorMessage(error, "Failed to delete source."));
     }
   };
 
@@ -171,15 +159,14 @@ export default function SourcesPage() {
       setNewSource({ name: "", url: "", type: "RSS", category: "RESEARCH" });
       fetchSources();
     } catch (error) {
-      console.error("Failed to add source", error);
-      toast.error("Failed to add source.");
+      toast.error(getApiErrorMessage(error, "Failed to add source."));
     } finally {
       setAddLoading(false);
     }
   };
 
   // MED-02: Filter logic
-  const filteredSources = sources.filter(
+  const filteredSources = (sources ?? []).filter(
     (source) =>
       source.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       source.url.toLowerCase().includes(searchQuery.toLowerCase()),
@@ -338,7 +325,7 @@ export default function SourcesPage() {
         </div>
         <Button
           variant="secondary"
-          onClick={fetchSources}
+          onClick={() => fetchSources()}
           aria-label="Refresh sources"
         >
           <RefreshCw className="mr-2 h-4 w-4" /> Refresh
@@ -346,8 +333,18 @@ export default function SourcesPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {loading ? (
+        {isLoading ? (
           <p className="text-slate-600 dark:text-white">Loading sources...</p>
+        ) : !sources ? (
+          <div className="md:col-span-2 lg:col-span-3">
+            <LoadError
+              message={getApiErrorMessage(
+                loadError,
+                "Couldn't load the sources.",
+              )}
+              onRetry={fetchSources}
+            />
+          </div>
         ) : filteredSources.length === 0 ? (
           <p className="text-muted-foreground">No sources found.</p>
         ) : (

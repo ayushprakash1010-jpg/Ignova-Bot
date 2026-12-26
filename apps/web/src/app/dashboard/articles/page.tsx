@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/api-client";
+import { getApiErrorMessage } from "@/lib/api/errors";
+import { useApiGet } from "@/lib/api/hooks/useApiGet";
+import { articleStatusLabel } from "@/lib/labels";
+import { LoadError } from "@/components/load-error";
 import {
   Search,
   ExternalLink,
@@ -111,77 +116,88 @@ function StatusBadge({ status }: { status: string }) {
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${badgeClass} whitespace-nowrap`}
     >
-      {normalized}
+      {articleStatusLabel(normalized)}
     </span>
   );
 }
 
+interface ArticleRow {
+  id: string;
+  title: string;
+  status: string;
+  topic?: string | null;
+  rawText?: string | null;
+  externalUrl: string;
+  publishedAt?: string | null;
+  source?: { name: string } | null;
+  analysis?: { eventCategory?: string } | null;
+}
+
+/** The list comes with a total, search results come as they are. */
+type ArticlesAnswer = ArticleRow[] | { items: ArticleRow[]; total: number };
+
+const rowsOf = (answer: ArticlesAnswer) =>
+  Array.isArray(answer) ? answer : answer.items;
+
 export default function ArticlesPage() {
   const searchParams = useSearchParams();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [articles, setArticles] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
+  const queryClient = useQueryClient();
+  const [searchText, setSearchText] = useState("");
+  // The search that is showing, set when the form is sent.
+  const [query, setQuery] = useState("");
   const [activeTopic, setActiveTopic] = useState(
     searchParams.get("topic") || "ALL",
   );
 
-  const fetchArticles = async (query?: string, topic?: string) => {
-    try {
-      setLoading(true);
-      let url = "/articles?take=100";
-      if (topic && topic !== "ALL") {
-        url += `&topic=${encodeURIComponent(topic)}`;
-      }
-      if (query) {
-        url = `/articles/search?q=${encodeURIComponent(query)}&take=100`;
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res: any = await apiClient.get(url);
-      const items = res?.data?.items || res?.items || res?.data || res || [];
-      setArticles(Array.isArray(items) ? items : []);
-    } catch (error) {
-      console.error("Failed to fetch articles", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchArticles(undefined, activeTopic);
-  }, [activeTopic]);
+  let url = "/articles?take=100";
+  if (query) {
+    url = `/articles/search?q=${encodeURIComponent(query)}&take=100`;
+  } else if (activeTopic !== "ALL") {
+    url += `&topic=${encodeURIComponent(activeTopic)}`;
+  }
+  const { data, isLoading, error, refetch } = useApiGet<ArticlesAnswer>(url);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchArticles(searchQuery, activeTopic);
+    setQuery(searchText.trim());
   };
 
   const handleSkip = async (id: string) => {
     try {
       await apiClient.post(`/articles/${id}/skip`);
-      setArticles((prev) =>
-        prev.map((a) => (a.id === id ? { ...a, status: "SKIPPED" } : a)),
+      const skip = (rows: ArticleRow[]) =>
+        rows.map((row) =>
+          row.id === id ? { ...row, status: "SKIPPED" } : row,
+        );
+      queryClient.setQueryData<ArticlesAnswer>(
+        [url],
+        (old) =>
+          old &&
+          (Array.isArray(old) ? skip(old) : { ...old, items: skip(old.items) }),
       );
       toast.success("Article skipped.");
-    } catch {
-      toast.error("Failed to skip article.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't skip the article."));
     }
   };
 
   const handleAnalyze = async (id: string) => {
     try {
       await apiClient.post(`/articles/${id}/analyze`);
-      toast.success("Queued for AI analysis & LinkedIn generation.");
-    } catch {
-      toast.error("Failed to queue analysis.");
+      toast.success(
+        "In the queue for analysis. A strong article also gets a draft.",
+      );
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't queue the analysis."));
     }
   };
 
-  const filtered = articles.filter((article) => {
+  const filtered = (data ? rowsOf(data) : []).filter((article) => {
     if (activeTopic === "ALL") return true;
     const category = article.topic || article.analysis?.eventCategory;
     return category === activeTopic;
   });
+  const total = data && !Array.isArray(data) ? data.total : undefined;
 
   return (
     <div className="p-6 space-y-6">
@@ -202,20 +218,20 @@ export default function ArticlesPage() {
             type="search"
             placeholder="Search articles..."
             className="pl-8 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 dark:bg-[#0c1b33] dark:border-slate-800 dark:text-white dark:placeholder:text-slate-500"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
           />
         </div>
         <Button type="submit" variant="outline" className="h-8">
           Search
         </Button>
-        {searchQuery && (
+        {query && (
           <Button
             type="button"
             variant="ghost"
             onClick={() => {
-              setSearchQuery("");
-              fetchArticles(undefined, activeTopic);
+              setSearchText("");
+              setQuery("");
             }}
           >
             Clear
@@ -254,24 +270,31 @@ export default function ArticlesPage() {
         })}
       </div>
 
-      {!loading && (
+      {data && (
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          Showing{" "}
-          <span className="text-slate-900 dark:text-white font-semibold">
-            {filtered.length}
-          </span>{" "}
-          articles
+          {total === undefined
+            ? `${filtered.length} found for "${query}". Skipped articles are left out.`
+            : total > filtered.length
+              ? `Showing the newest ${filtered.length} of ${total} articles.`
+              : `Showing ${filtered.length} articles.`}
         </p>
       )}
 
       <div className="space-y-4">
-        {loading ? (
+        {isLoading ? (
           <p className="text-slate-600 dark:text-slate-400">
             Loading articles...
           </p>
+        ) : !data ? (
+          <LoadError
+            message={getApiErrorMessage(error, "Couldn't load the articles.")}
+            onRetry={refetch}
+          />
         ) : filtered.length === 0 ? (
           <p className="text-slate-600 dark:text-slate-400">
-            No articles found for this topic.
+            {activeTopic === "ALL"
+              ? "No articles found."
+              : "No articles found for this topic."}
           </p>
         ) : (
           filtered.map((article) => (
@@ -292,7 +315,9 @@ export default function ArticlesPage() {
                   <div className="flex items-center gap-2 flex-shrink-0">
                     {(article.topic || article.analysis?.eventCategory) && (
                       <TopicBadge
-                        topic={article.topic || article.analysis?.eventCategory}
+                        topic={
+                          article.topic || article.analysis?.eventCategory || ""
+                        }
                       />
                     )}
                     <StatusBadge status={article.status} />
